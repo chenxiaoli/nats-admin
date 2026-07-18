@@ -131,6 +131,33 @@ func (h *JetStreamHandler) GetConsumer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, ci)
 }
 
+func (h *JetStreamHandler) CreateConsumer(w http.ResponseWriter, r *http.Request) {
+	tid := middleware.TenantID(r.Context())
+	stream := chi.URLParam(r, "name")
+	var req jetstream.CreateConsumerReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	ci, err := h.admin.CreateConsumer(r.Context(), tid, stream, req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, ci)
+}
+
+func (h *JetStreamHandler) DeleteConsumer(w http.ResponseWriter, r *http.Request) {
+	tid := middleware.TenantID(r.Context())
+	stream := chi.URLParam(r, "name")
+	consumer := chi.URLParam(r, "consumer")
+	if err := h.admin.DeleteConsumer(r.Context(), tid, stream, consumer); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 type MonitorHandler struct {
 	mon *monitor.Monitor
 	hub *monitor.Hub

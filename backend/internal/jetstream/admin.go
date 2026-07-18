@@ -28,6 +28,14 @@ type ConsumerInfo struct {
 	Created string `json:"created"`
 }
 
+type CreateConsumerReq struct {
+	Durable       string `json:"durable"`
+	FilterSubject string `json:"filter_subject"`
+	AckPolicy     string `json:"ack_policy"` // none | all | explicit (default explicit)
+	MaxDeliver    int    `json:"max_deliver"`
+	MaxAckPending int    `json:"max_ack_pending"`
+}
+
 type CreateStreamReq struct {
 	Name     string   `json:"name"`
 	Subjects []string `json:"subjects"`
@@ -237,4 +245,54 @@ func (a *Admin) GetConsumer(ctx context.Context, tenantID uuid.UUID, stream, con
 		AckFloorStreamSeq:   ci.AckFloor.Stream,
 		Created:             ci.Created.Format(time.RFC3339),
 	}, nil
+}
+
+func (a *Admin) CreateConsumer(ctx context.Context, tenantID uuid.UUID, stream string, req CreateConsumerReq) (*ConsumerInfo, error) {
+	js, err := a.js(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if req.Durable == "" {
+		return nil, fmt.Errorf("durable is required")
+	}
+	cfg := &nats.ConsumerConfig{
+		Durable:       req.Durable,
+		FilterSubject: req.FilterSubject,
+		AckPolicy:     parseAckPolicy(req.AckPolicy),
+		MaxDeliver:    req.MaxDeliver,
+		MaxAckPending: req.MaxAckPending,
+	}
+	ci, err := js.AddConsumer(stream, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("add consumer: %w", err)
+	}
+	return &ConsumerInfo{
+		Name:                ci.Name,
+		Stream:              ci.Stream,
+		NumPending:          ci.NumPending,
+		NumAckPending:       ci.NumAckPending,
+		NumRedelivered:      ci.NumRedelivered,
+		DeliveredStreamSeq:  ci.Delivered.Stream,
+		AckFloorStreamSeq:   ci.AckFloor.Stream,
+		Created:             ci.Created.Format(time.RFC3339),
+	}, nil
+}
+
+func (a *Admin) DeleteConsumer(ctx context.Context, tenantID uuid.UUID, stream, consumer string) error {
+	js, err := a.js(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	return js.DeleteConsumer(stream, consumer)
+}
+
+func parseAckPolicy(s string) nats.AckPolicy {
+	switch s {
+	case "none":
+		return nats.AckNonePolicy
+	case "all":
+		return nats.AckAllPolicy
+	default:
+		return nats.AckExplicitPolicy
+	}
 }

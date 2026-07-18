@@ -25,6 +25,14 @@ export interface ConsumerInfo {
   created: string;
 }
 
+export interface CreateConsumerReq {
+  durable: string;
+  filter_subject?: string;
+  ack_policy?: 'none' | 'all' | 'explicit';
+  max_deliver?: number;
+  max_ack_pending?: number;
+}
+
 export const useStreams = (tenantId: string) =>
   useQuery({
     queryKey: ['streams', tenantId],
@@ -106,3 +114,24 @@ export const useConsumers = (tenantId: string, stream: string) =>
     },
     enabled: !!tenantId && !!stream,
   });
+
+export const useCreateConsumer = (tenantId: string, stream: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (params: CreateConsumerReq) => {
+      const r = await client.post(`/tenants/${tenantId}/jetstream/streams/${stream}/consumers`, params);
+      return r.data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['consumers', tenantId, stream] }),
+  });
+};
+
+export const useDeleteConsumer = (tenantId: string, stream: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (consumer: string) => {
+      await client.delete(`/tenants/${tenantId}/jetstream/streams/${stream}/consumers/${consumer}`);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['consumers', tenantId, stream] }),
+  });
+};
