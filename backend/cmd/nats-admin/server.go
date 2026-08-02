@@ -107,9 +107,6 @@ func runServer() error {
 		log.Printf("warn: monitor start failed: %v", err)
 	}
 
-	if cfg.AdminUsername == "" || cfg.AdminPassword == "" {
-		log.Fatalf("ADMIN_USERNAME and ADMIN_PASSWORD must be set")
-	}
 	adminHash, err := bcrypt.GenerateFromPassword([]byte(cfg.AdminPassword), 12)
 	if err != nil {
 		return fmt.Errorf("bcrypt admin password: %w", err)

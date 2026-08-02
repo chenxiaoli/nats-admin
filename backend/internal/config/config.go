@@ -34,6 +34,7 @@ func Load() (*Config, error) {
 	required := []string{
 		"DATABASE_URL", "NATS_URL", "OPERATOR_SEED",
 		"SYSTEM_ACCOUNT_SEED", "MASTER_KEY", "JWT_SECRET",
+		"ADMIN_USERNAME", "ADMIN_PASSWORD",
 	}
 	for _, k := range required {
 		if v.GetString(k) == "" {
@@ -84,6 +85,4 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("PORT", "8080")
 	v.SetDefault("ENV", "development")
 	v.SetDefault("JWT_EXPIRY", "24h")
-	v.SetDefault("ADMIN_USERNAME", "admin")
-	v.SetDefault("ADMIN_PASSWORD", "changeme")
 }
