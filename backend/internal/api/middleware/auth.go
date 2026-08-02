@@ -37,15 +37,14 @@ func RequireAdmin(secret []byte) func(http.Handler) http.Handler {
 					return nil, jwt.ErrSignatureInvalid
 				}
 				return secret, nil
-			})
+			},
+				jwt.WithExpirationRequired(),
+				jwt.WithValidMethods([]string{"HS256"}),
+			)
 			if err != nil {
 				if errors.Is(err, jwt.ErrTokenExpired) {
 					w.Header().Set("WWW-Authenticate", wwwAuthSessionExpired)
 				}
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-			if !parsed.Valid {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}

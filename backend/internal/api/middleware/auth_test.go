@@ -79,8 +79,8 @@ func TestRequireAdmin_ExpiredToken(t *testing.T) {
 
 func TestRequireAdmin_BadSignature(t *testing.T) {
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub":  "admin",
-		"exp":  time.Now().Add(time.Hour).Unix(),
+		"sub": "admin",
+		"exp": time.Now().Add(time.Hour).Unix(),
 	})
 	signed, _ := tok.SignedString([]byte("wrong-secret-wrong-secret-wrong-secret-123"))
 	req := httptest.NewRequest("GET", "/", nil)
@@ -108,11 +108,45 @@ func TestRequireAdmin_ValidToken(t *testing.T) {
 	tok := mintToken(t, time.Now().Add(time.Hour), "")
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
-	rr := runMiddleware(req)
+
+	capturedAdmin := ""
+	captureHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedAdmin = AdminID(r.Context())
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+
+	rr := httptest.NewRecorder()
+	mw := RequireAdmin([]byte(testSecret))(captureHandler)
+	mw.ServeHTTP(rr, req)
+
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200", rr.Code)
 	}
 	if body := rr.Body.String(); body != "ok" {
 		t.Fatalf("body: got %q", body)
+	}
+	if capturedAdmin != "admin" {
+		t.Fatalf("AdminID(ctx): got %q, want %q", capturedAdmin, "admin")
+	}
+}
+
+func TestRequireAdmin_ExpiredTokenWithBadSignature(t *testing.T) {
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub": "admin",
+		"exp": time.Now().Add(-1 * time.Hour).Unix(),
+	})
+	signed, err := tok.SignedString([]byte("wrong-secret-wrong-secret-wrong-secret-123"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", "Bearer "+signed)
+	rr := runMiddleware(req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("status: got %d, want 401", rr.Code)
+	}
+	if got := rr.Header().Get("WWW-Authenticate"); got != "" {
+		t.Fatalf("expected empty WWW-Authenticate, got %q", got)
 	}
 }
