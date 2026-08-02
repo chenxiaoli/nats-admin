@@ -15,7 +15,6 @@ import (
 
 	"github.com/chenxiaoli/nats-admin/internal/api"
 	"github.com/chenxiaoli/nats-admin/internal/api/handler"
-	"github.com/chenxiaoli/nats-admin/internal/apikey"
 	"github.com/chenxiaoli/nats-admin/internal/config"
 	"github.com/chenxiaoli/nats-admin/internal/credential"
 	"github.com/chenxiaoli/nats-admin/internal/db"
@@ -24,7 +23,6 @@ import (
 	"github.com/chenxiaoli/nats-admin/internal/operator"
 	"github.com/chenxiaoli/nats-admin/internal/tenant"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nkeys"
@@ -45,10 +43,6 @@ func runServer() error {
 		return fmt.Errorf("pgx pool: %w", err)
 	}
 	defer pool.Close()
-
-	if err := seedAdmin(ctx, pool, cfg); err != nil {
-		log.Printf("warn: seed admin: %v", err)
-	}
 
 	op, err := operator.LoadFromEnv()
 	if err != nil {
@@ -75,8 +69,6 @@ func runServer() error {
 
 	tenantSvc := tenant.NewService(tenant.NewRepository(pool), res, op, cfg.MasterKey)
 	credSvc := credential.NewService(credential.NewPgRepository(pool), tenantSvc, op, cfg.MasterKey)
-	apikeyRepo := apikey.NewPgRepository(pool)
-	apikeySvc := apikey.NewService(apikeyRepo)
 
 	if res != nil {
 		if pushed, failed, err := tenantSvc.ReconcileAll(ctx); err != nil {
@@ -115,17 +107,23 @@ func runServer() error {
 		log.Printf("warn: monitor start failed: %v", err)
 	}
 
+	if cfg.AdminUsername == "" || cfg.AdminPassword == "" {
+		log.Fatalf("ADMIN_USERNAME and ADMIN_PASSWORD must be set")
+	}
+	adminHash, err := bcrypt.GenerateFromPassword([]byte(cfg.AdminPassword), 12)
+	if err != nil {
+		return fmt.Errorf("bcrypt admin password: %w", err)
+	}
+
 	router := api.NewRouter(api.Deps{
-		Pool:          pool,
-		JWTSecret:     cfg.JWTSecret,
-		Authenticator: apikeySvc,
-		APIKeys:       handler.NewAPIKeysHandler(apikeySvc),
-		Auth:          handler.NewAuthHandler(pool, cfg.JWTSecret, cfg.JWTExpiry),
-		Tenants:       handler.NewTenantsHandler(tenantSvc),
-		Creds:         handler.NewCredentialsHandler(credSvc),
-		JS:            handler.NewJetStreamHandler(jsAdmin),
-		Mon:           handler.NewMonitorHandler(mon, monHub),
-		FrontendFS:    mustSub(frontendFS, "frontend_dist"),
+		Pool:       pool,
+		JWTSecret:  cfg.JWTSecret,
+		Auth:       handler.NewAuthHandler(cfg.AdminUsername, string(adminHash), cfg.JWTSecret, cfg.JWTExpiry),
+		Tenants:    handler.NewTenantsHandler(tenantSvc),
+		Creds:      handler.NewCredentialsHandler(credSvc),
+		JS:         handler.NewJetStreamHandler(jsAdmin),
+		Mon:        handler.NewMonitorHandler(mon, monHub),
+		FrontendFS: mustSub(frontendFS, "frontend_dist"),
 	})
 
 	srv := &http.Server{
@@ -265,29 +263,4 @@ func mustSub(fsys embed.FS, dir string) fs.FS {
 		panic(err)
 	}
 	return sub
-}
-
-func seedAdmin(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) error {
-	if cfg.BootstrapAdminEmail == "" || cfg.BootstrapAdminPassword == "" {
-		return nil
-	}
-	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM admin_users`).Scan(&count); err != nil {
-		return fmt.Errorf("check admin_users: %w", err)
-	}
-	if count > 0 {
-		return nil
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(cfg.BootstrapAdminPassword), 12)
-	if err != nil {
-		return fmt.Errorf("bcrypt: %w", err)
-	}
-	_, err = pool.Exec(ctx,
-		`INSERT INTO admin_users (email, password_hash, role) VALUES ($1, $2, 'super')`,
-		cfg.BootstrapAdminEmail, string(hash))
-	if err != nil {
-		return fmt.Errorf("insert admin: %w", err)
-	}
-	log.Printf("bootstrapped admin user: %s", cfg.BootstrapAdminEmail)
-	return nil
 }
