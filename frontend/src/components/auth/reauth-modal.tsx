@@ -11,7 +11,7 @@ interface Props {
 const MAX_ATTEMPTS = 3;
 
 export default function ReauthModal({ open, onSolved, onCancelled }: Props) {
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState('');
   const [attempts, setAttempts] = useState(0);
@@ -19,7 +19,7 @@ export default function ReauthModal({ open, onSolved, onCancelled }: Props) {
 
   useEffect(() => {
     if (open) {
-      setEmail('');
+      setUsername('');
       setPassword('');
       setErr('');
       setAttempts(0);
@@ -33,7 +33,7 @@ export default function ReauthModal({ open, onSolved, onCancelled }: Props) {
     setSubmitting(true);
     setErr('');
     try {
-      const r = await client.post('/auth/login', { email, password });
+      const r = await client.post('/auth/login', { username, password });
       setToken(r.data.token);
       onSolved(r.data.token);
     } catch {
@@ -54,12 +54,12 @@ export default function ReauthModal({ open, onSolved, onCancelled }: Props) {
       <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xl">
         <h3 className="text-lg font-semibold">会话已过期</h3>
         <p className="mt-2 text-sm text-slate-600">请重新登录以继续操作。</p>
-        <label className="mt-4 mb-1 block text-sm">Email</label>
+        <label className="mt-4 mb-1 block text-sm">用户名</label>
         <input
           autoFocus
           className="mb-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
           disabled={submitting}
         />
         <label className="mb-1 block text-sm">Password</label>
@@ -82,7 +82,7 @@ export default function ReauthModal({ open, onSolved, onCancelled }: Props) {
           </button>
           <button
             onClick={submit}
-            disabled={submitting || !email || !password}
+            disabled={submitting || !username || !password}
             className="rounded-md bg-slate-900 px-4 py-2 text-sm text-white hover:bg-slate-700 disabled:opacity-50"
           >
             登录
