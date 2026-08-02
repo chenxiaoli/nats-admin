@@ -11,16 +11,14 @@ import (
 )
 
 type Deps struct {
-	Pool          *pgxpool.Pool
-	JWTSecret     []byte
-	Authenticator middleware.Authenticator
-	APIKeys       *handler.APIKeysHandler
-	Auth          *handler.AuthHandler
-	Tenants       *handler.TenantsHandler
-	Creds         *handler.CredentialsHandler
-	JS            *handler.JetStreamHandler
-	Mon           *handler.MonitorHandler
-	FrontendFS    fs.FS
+	Pool       *pgxpool.Pool
+	JWTSecret  []byte
+	Auth       *handler.AuthHandler
+	Tenants    *handler.TenantsHandler
+	Creds      *handler.CredentialsHandler
+	JS         *handler.JetStreamHandler
+	Mon        *handler.MonitorHandler
+	FrontendFS fs.FS
 }
 
 func NewRouter(d Deps) *chi.Mux {
@@ -31,13 +29,12 @@ func NewRouter(d Deps) *chi.Mux {
 		AllowedHeaders:   []string{"Authorization", "Content-Type"},
 		AllowCredentials: false,
 	}))
-	r.Use(middleware.WithAudit(d.Pool))
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Post("/auth/login", d.Auth.Login)
 
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireAdmin(d.JWTSecret, d.Authenticator))
+			r.Use(middleware.RequireAdmin(d.JWTSecret))
 			r.Post("/auth/refresh", d.Auth.Login)
 
 			r.Route("/tenants", func(r chi.Router) {
@@ -66,22 +63,14 @@ func NewRouter(d Deps) *chi.Mux {
 					r.Delete("/jetstream/kv/{bucket}", d.JS.DeleteKV)
 				})
 			})
-			r.Route("/settings/api-keys", func(r chi.Router) {
-				r.Post("/", d.APIKeys.Create)
-				r.Get("/", d.APIKeys.List)
-				r.Delete("/{id}", d.APIKeys.Revoke)
-			})
 			r.Get("/monitor/server", d.Mon.Servers)
 			r.Get("/monitor/tenants", d.Mon.Tenants)
 			r.Get("/monitor/tenants/{id}", d.Mon.TenantStats)
 			r.Get("/ws/monitor", d.Mon.WebSocket)
-				r.Post("/admin/reconcile", d.Tenants.Reconcile)
+			r.Post("/admin/reconcile", d.Tenants.Reconcile)
 		})
 	})
 
-	// Catch-all for embedded frontend. /api/v1/* and /ws/* above take
-	// precedence; anything else falls through to the static handler which
-	// serves index.html for unknown paths (SPA client-side routing).
 	if d.FrontendFS != nil {
 		r.Handle("/*", staticHandler(d.FrontendFS))
 	}
