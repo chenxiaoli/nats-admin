@@ -8,7 +8,7 @@ const REASONS: Record<string, string> = {
 };
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('admin@example.com');
+  const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('changeme');
   const [err, setErr] = useState('');
   const [params] = useSearchParams();
@@ -18,7 +18,7 @@ export default function LoginPage() {
 
   const submit = async () => {
     try {
-      const r = await client.post('/auth/login', { email, password });
+      const r = await client.post('/auth/login', { username, password });
       setToken(r.data.token);
       nav('/tenants');
     } catch {
@@ -34,8 +34,8 @@ export default function LoginPage() {
           {banner}
         </div>
       )}
-      <label className="mb-2 block text-sm">Email</label>
-      <input className="mb-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <label className="mb-2 block text-sm">用户名</label>
+      <input className="mb-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" value={username} onChange={(e) => setUsername(e.target.value)} />
       <label className="mb-2 block text-sm">Password</label>
       <input className="mb-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
       {err && <div className="mb-2 text-sm text-red-600">{err}</div>}
