@@ -4,7 +4,6 @@ const items = [
   { label: '概览', path: '/' },
   { label: '租户', path: '/tenants' },
   { label: '监控', path: '/monitor' },
-  { label: '设置', path: '/settings/api-keys' },
 ];
 
 export default function Sidebar() {

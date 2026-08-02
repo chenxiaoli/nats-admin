@@ -6,7 +6,6 @@ const tabs = [
   { key: '', label: '概览' },
   { key: 'credentials', label: '凭证' },
   { key: 'jetstream', label: 'JetStream' },
-  { key: 'audit', label: '审计日志' },
 ] as const;
 
 export default function TenantDetail() {
@@ -19,9 +18,7 @@ export default function TenantDetail() {
     ? 'credentials'
     : location.pathname.split('/').pop() === 'jetstream'
       ? 'jetstream'
-      : location.pathname.split('/').pop() === 'audit'
-        ? 'audit'
-        : '';
+      : '';
 
   if (isLoading) return <div className="text-slate-500">加载中…</div>;
   if (error) return <div className="text-red-600">加载失败</div>;

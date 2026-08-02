@@ -12,9 +12,7 @@ import TenantDetail from './pages/tenants/detail';
 import TenantOverview from './pages/tenants/detail/overview';
 import TenantCredentials from './pages/tenants/detail/credentials';
 import TenantJetStream from './pages/tenants/detail/jetstream';
-import TenantAudit from './pages/tenants/detail/audit';
 import MonitorPage from './pages/monitor';
-import APIKeysPage from './pages/settings/api-keys';
 
 const router = createBrowserRouter([
   {
@@ -40,13 +38,11 @@ const router = createBrowserRouter([
               { index: true, element: <TenantOverview /> },
               { path: 'credentials', element: <TenantCredentials /> },
               { path: 'jetstream', element: <TenantJetStream /> },
-              { path: 'audit', element: <TenantAudit /> },
             ],
           },
         ],
       },
       { path: 'monitor', element: <MonitorPage /> },
-      { path: 'settings/api-keys', element: <APIKeysPage /> },
     ],
   },
 ]);
