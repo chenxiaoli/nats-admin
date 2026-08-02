@@ -10,7 +10,6 @@ Built on NATS decentralized JWT authentication model (Operator → Account → U
 - **Credential Issuance** — Generate scoped `.creds` files with custom pub/sub subject permissions. Revocation re-signs the Account JWT and pushes to the resolver immediately.
 - **JetStream Admin** — Manage Streams and KV Buckets per tenant with create, list, purge, and delete operations through per-tenant connections.
 - **Real-time Monitoring** — Server stats (connections, messages, bytes, uptime) and per-account connection counts via System Account subscriptions, with WebSocket push to the dashboard.
-- **Audit Logging** — Append-only log of all admin actions (tenant CRUD, credential operations) with IP tracking.
 - **Resolver Reconciliation** — On startup, all active tenant JWTs are re-pushed to the NATS resolver for self-healing after disk loss or fresh containers.
 
 ## Architecture
@@ -34,7 +33,7 @@ User NKey     (SU...)  ─embedded─▶ .creds file  (one-time download)
 |-------|--------|---------|
 | Backend | Go 1.22+ | NATS ecosystem has no non-Go alternatives for nkeys/jwt |
 | HTTP Router | chi v5 | Lightweight middleware composition |
-| Database | PostgreSQL 16 | Tenant metadata, encrypted keys, audit logs |
+| Database | PostgreSQL 16 | Tenant metadata, encrypted keys |
 | DB Access | pgx/v5 | Direct SQL, no ORM |
 | Frontend | React 18 + Vite + TypeScript | SPA |
 | UI | TailwindCSS | Utility-first styling |
@@ -108,8 +107,8 @@ Frontend dev server runs on `:5173` with API proxy to `:8080`.
 | `MASTER_KEY` | **Yes** | — | 64-char hex string (32 bytes) for AES-256-GCM seed encryption |
 | `JWT_SECRET` | **Yes** | — | 64+ char hex string for admin JWT signing |
 | `JWT_EXPIRY` | No | `24h` | Admin JWT token expiry |
-| `BOOTSTRAP_ADMIN_EMAIL` | No | `admin@example.com` | Initial admin user email |
-| `BOOTSTRAP_ADMIN_PASSWORD` | No | `changeme` | Initial admin user password |
+| `ADMIN_USERNAME` | **Yes** | — | Admin username for the web UI |
+| `ADMIN_PASSWORD` | **Yes** | — | Admin password (bcrypt cost=12 at startup) |
 
 ## API Reference
 

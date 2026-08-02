@@ -31,8 +31,7 @@ backend/
 │   │   ├── router.go
 │   │   ├── middleware/
 │   │   │   ├── auth.go        Admin JWT 校验
-│   │   │   ├── tenant.go      tenant_id 注入 context
-│   │   │   └── audit.go       自动写审计日志
+│   │   │   └── tenant.go      tenant_id 注入 context
 │   │   └── handler/
 │   │       ├── auth.go
 │   │       ├── tenants.go
@@ -77,16 +76,12 @@ GET    /api/v1/monitor/server
 GET    /api/v1/monitor/tenants
 GET    /api/v1/monitor/tenants/:id
 WS     /api/v1/ws/monitor
-
-GET    /api/v1/settings/api-keys                  # 列出当前 admin 的 keys
-POST   /api/v1/settings/api-keys                  # 创建 key（原始值仅响应一次）
-DELETE /api/v1/settings/api-keys/:id              # 吊销（不可恢复）
 ```
 
 ## 认证
 
 - 浏览器：`/api/v1/auth/login` 拿到 HS256 JWT，作为 `Authorization: Bearer <jwt>`
-- 后端/CI：API key `nak_live_<32 base62>`，同样 `Authorization: Bearer nak_live_...`；中间件按 `nak_live_` 前缀分流，SHA-256 散列后查表，命中即认证为对应 admin（权限继承）；revoke 立即失效
+- 单一管理员凭据由 env 配置（`ADMIN_USERNAME` / `ADMIN_PASSWORD`），启动时 bcrypt cost=12 预哈希后比对
 
 ## 连接池（per-tenant）
 
@@ -131,8 +126,8 @@ SYSTEM_ACCOUNT_SEED=SA...
 MASTER_KEY=<64-char hex, 32 bytes>   # AES-256 key
 JWT_SECRET=<64 chars>
 JWT_EXPIRY=24h
-BOOTSTRAP_ADMIN_EMAIL=admin@example.com
-BOOTSTRAP_ADMIN_PASSWORD=changeme
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=changeme
 ```
 
 ## 依赖

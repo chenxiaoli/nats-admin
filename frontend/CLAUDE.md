@@ -13,11 +13,8 @@ React 18 + Vite + TypeScript + shadcn/ui + TailwindCSS + TanStack Query v5 + Rea
 /tenants/:id                租户详情
   ├── ?tab=overview         连接数、消息流量、JetStream 用量
   ├── ?tab=credentials      凭证列表 + 签发入口
-  ├── ?tab=jetstream        Streams / KV 管理
-  └── ?tab=audit            操作日志
+  └── ?tab=jetstream        Streams / KV 管理
 /monitor                    实时监控（WebSocket，5s 刷新）
-/settings/api-keys          API Key 管理（创建、列表、吊销；原始 key 仅一次性显示）
-/settings                   Admin 用户管理
 ```
 
 ## 文件结构
