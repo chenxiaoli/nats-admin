@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/chenxiaoli/nats-admin/internal/api/middleware"
 	"github.com/chenxiaoli/nats-admin/internal/credential"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -69,9 +68,6 @@ func (h *CredentialsHandler) Issue(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	middleware.AuditSet(r, "credential", map[string]any{
-		"tenant_id": tid, "credential_id": issued.ID, "name": issued.Name,
-	})
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Credential-Id", issued.ID.String())
 	w.Write([]byte(issued.Creds))
@@ -88,6 +84,5 @@ func (h *CredentialsHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	middleware.AuditSet(r, "credential", map[string]any{"tenant_id": tid, "credential_id": cid, "action": "revoke"})
 	w.WriteHeader(http.StatusNoContent)
 }

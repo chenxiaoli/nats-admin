@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/chenxiaoli/nats-admin/internal/api/middleware"
 	"github.com/chenxiaoli/nats-admin/internal/tenant"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -53,7 +52,6 @@ func (h *TenantsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	middleware.AuditSet(r, "tenant", map[string]any{"id": out.Tenant.ID, "name": req.Name})
 	writeJSON(w, createTenantResp{
 		ID: out.Tenant.ID, Name: out.Tenant.Name, Slug: out.Tenant.Slug,
 		AccountPubKey: out.Tenant.AccountPublicKey, AccountSeed: out.Seed,
@@ -109,7 +107,6 @@ func (h *TenantsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	middleware.AuditSet(r, "tenant", map[string]any{"id": id, "action": "update_limits"})
 	writeJSON(w, t)
 }
 
@@ -119,7 +116,6 @@ func (h *TenantsHandler) Suspend(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	middleware.AuditSet(r, "tenant", map[string]any{"id": id, "action": "suspend"})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -129,7 +125,6 @@ func (h *TenantsHandler) Activate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	middleware.AuditSet(r, "tenant", map[string]any{"id": id, "action": "activate"})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -139,7 +134,6 @@ func (h *TenantsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	middleware.AuditSet(r, "tenant", map[string]any{"id": id, "action": "delete"})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -149,6 +143,5 @@ func (h *TenantsHandler) Reconcile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	middleware.AuditSet(r, "admin", map[string]any{"action": "reconcile", "pushed": pushed, "failed": failed})
 	writeJSON(w, map[string]any{"pushed": pushed, "failed": failed})
 }
