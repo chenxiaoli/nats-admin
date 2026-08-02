@@ -20,8 +20,8 @@ type Config struct {
 	MasterKey              []byte
 	JWTSecret              []byte
 	JWTExpiry              time.Duration
-	BootstrapAdminEmail    string
-	BootstrapAdminPassword string
+	AdminUsername string
+	AdminPassword string
 }
 
 func Load() (*Config, error) {
@@ -75,8 +75,8 @@ func Load() (*Config, error) {
 		MasterKey:              mk,
 		JWTSecret:              js,
 		JWTExpiry:              expiry,
-		BootstrapAdminEmail:    v.GetString("BOOTSTRAP_ADMIN_EMAIL"),
-		BootstrapAdminPassword: v.GetString("BOOTSTRAP_ADMIN_PASSWORD"),
+		AdminUsername: v.GetString("ADMIN_USERNAME"),
+		AdminPassword: v.GetString("ADMIN_PASSWORD"),
 	}, nil
 }
 
@@ -84,6 +84,6 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("PORT", "8080")
 	v.SetDefault("ENV", "development")
 	v.SetDefault("JWT_EXPIRY", "24h")
-	v.SetDefault("BOOTSTRAP_ADMIN_EMAIL", "admin@example.com")
-	v.SetDefault("BOOTSTRAP_ADMIN_PASSWORD", "changeme")
+	v.SetDefault("ADMIN_USERNAME", "admin")
+	v.SetDefault("ADMIN_PASSWORD", "changeme")
 }
