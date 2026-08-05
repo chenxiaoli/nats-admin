@@ -1,4 +1,4 @@
-# NATS Multi-Tenant Web Admin
+# NATS Admin
 
 ## 项目概述
 NATS 多租户管理后台：Operator/Account/User 生命周期、JetStream 资源限制、凭证签发吊销、实时监控。

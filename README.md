@@ -1,4 +1,4 @@
-# NATS Multi-Tenant Admin
+# NATS Admin
 
 A web-based management platform for [NATS](https://nats.io/) that handles the full lifecycle of multi-tenant deployments: account provisioning, user credential issuance/revocation, JetStream resource management, and real-time cluster monitoring.
 
