@@ -152,7 +152,7 @@ github.com/golang-migrate/migrate/v4 v4.17.0
 
 ```bash
 sqlc generate                              # 修改 SQL 后执行
-go run ./cmd/migrate/... up
-go run ./cmd/server/...
+go run ./cmd/nats-admin migrate up "$DATABASE_URL"
+go run ./cmd/nats-admin server
 go test ./internal/... -race -count=1
 ```

@@ -50,35 +50,41 @@ User NKey     (SU...)  ─embedded─▶ .creds file  (one-time download)
 
 ## Quick Start
 
+The backend ships as a single `nats-admin` binary with three subcommands: `bootstrap`, `migrate`, `server`.
+
 ### 1. Start infrastructure
 
 ```bash
 docker compose up -d
 ```
 
-This starts PostgreSQL (port 5432) and NATS (port 4222, monitor port 8222).
+This starts PostgreSQL (port 5432), NATS (port 4222, monitor port 8222), and the backend (port 8080, image `ghcr.io/chenxiaoli/nats-admin:latest`). For local development, run only the dependencies and start the backend from source:
+
+```bash
+docker compose up -d nats postgres   # or: nats   if running Postgres natively
+```
 
 ### 2. Bootstrap the Operator
 
-First-time only. Generates the Operator NKey, System Account, and writes the initial `.env`:
+First-time only. Generates the Operator NKey, System Account, and prints the env vars to set:
 
 ```bash
 cd backend
-go run ./cmd/bootstrap/...
+go run ./cmd/nats-admin bootstrap
 ```
 
-Follow the output instructions to set the required environment variables.
+Copy the printed `OPERATOR_SEED`, `SYSTEM_ACCOUNT_SEED`, and Operator JWT into your `.env` and `nats/operator.jwt`.
 
 ### 3. Run database migrations
 
 ```bash
-go run ./cmd/migrate/... up
+go run ./cmd/nats-admin migrate up "$DATABASE_URL"
 ```
 
 ### 4. Start the backend
 
 ```bash
-go run ./cmd/server/...
+go run ./cmd/nats-admin server
 ```
 
 Server listens on `:8080` by default.
@@ -91,7 +97,7 @@ pnpm install
 pnpm dev
 ```
 
-Frontend dev server runs on `:5173` with API proxy to `:8080`.
+Frontend dev server runs on `:5173` with API proxy to `:8080`. Login with the username + password from your env (`ADMIN_USERNAME` / `ADMIN_PASSWORD`).
 
 ## Environment Variables
 
@@ -116,8 +122,8 @@ Frontend dev server runs on `:5173` with API proxy to `:8080`.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/v1/auth/login` | Admin login, returns JWT |
-| POST | `/api/v1/auth/refresh` | Refresh JWT token |
+| POST | `/api/v1/auth/login` | Admin login `{username, password}` → JWT |
+| POST | `/api/v1/auth/refresh` | Refresh JWT (re-validates credentials) |
 
 ### Tenants
 
@@ -138,7 +144,6 @@ Frontend dev server runs on `:5173` with API proxy to `:8080`.
 | GET | `/api/v1/tenants/:id/credentials` | List credentials for tenant |
 | POST | `/api/v1/tenants/:id/credentials` | Issue credential (returns `.creds` file, one-time) |
 | DELETE | `/api/v1/tenants/:id/credentials/:cid` | Revoke credential (re-signs Account JWT with revocation) |
-| POST | `/api/v1/tenants/:id/credentials/:cid/rotate` | Rotate credential seed |
 
 ### JetStream
 
@@ -148,9 +153,19 @@ Frontend dev server runs on `:5173` with API proxy to `:8080`.
 | POST | `/api/v1/tenants/:id/jetstream/streams` | Create stream |
 | DELETE | `/api/v1/tenants/:id/jetstream/streams/:name` | Delete stream |
 | POST | `/api/v1/tenants/:id/jetstream/streams/:name/purge` | Purge stream messages |
+| GET | `/api/v1/tenants/:id/jetstream/streams/:name/consumers` | List consumers on a stream |
+| POST | `/api/v1/tenants/:id/jetstream/streams/:name/consumers` | Create consumer |
+| GET | `/api/v1/tenants/:id/jetstream/streams/:name/consumers/:consumer` | Get consumer detail |
+| DELETE | `/api/v1/tenants/:id/jetstream/streams/:name/consumers/:consumer` | Delete consumer |
 | GET | `/api/v1/tenants/:id/jetstream/kv` | List KV buckets |
 | POST | `/api/v1/tenants/:id/jetstream/kv` | Create KV bucket |
 | DELETE | `/api/v1/tenants/:id/jetstream/kv/:bucket` | Delete KV bucket |
+
+### Admin
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/v1/admin/reconcile` | Re-push all active tenant JWTs to the resolver |
 
 ### Monitoring
 
@@ -173,34 +188,37 @@ Frontend dev server runs on `:5173` with API proxy to `:8080`.
 - **Resolver Directory**: Mount as a persistent volume. The backend re-seeds on startup, but a warm resolver reduces initial latency.
 - **Frontend**: Build with `pnpm build`, serve the `dist/` directory as static files.
 
-### Docker Compose (Production-like)
+### Docker Compose
 
-The included `docker-compose.yml` provides PostgreSQL and NATS for development. For production:
+The included `docker-compose.yml` is production-shaped: it runs NATS, the managed backend image (`ghcr.io/chenxiaoli/nats-admin:latest`), and expects an external PostgreSQL via `DATABASE_URL`. For production:
 
-1. Replace `postgres:16-alpine` with a managed database or a hardened Postgres container with SSL and backup.
+1. Provide a managed Postgres (RDS, Cloud SQL) and pass `DATABASE_URL` with SSL.
 2. Mount a production `nats/server.conf` with TLS and appropriate `operator` JWT path.
-3. Add the backend and frontend as services with proper health checks.
+3. Store `OPERATOR_SEED`, `SYSTEM_ACCOUNT_SEED`, `MASTER_KEY`, `JWT_SECRET`, `ADMIN_PASSWORD` in your secrets manager and inject via `environment` or `env_file`.
 
 ## Project Structure
 
 ```
 .
 ├── backend/
-│   ├── cmd/
-│   │   ├── server/main.go          # HTTP server entrypoint
-│   │   ├── migrate/main.go         # DB migration runner
-│   │   └── bootstrap/main.go       # One-time Operator initialization
+│   ├── cmd/nats-admin/            # Single binary, subcommands below
+│   │   ├── main.go                # server | migrate | bootstrap dispatch
+│   │   ├── server.go              # HTTP server entrypoint
+│   │   ├── migrate.go             # DB migration runner
+│   │   ├── bootstrap.go           # One-time Operator + System Account init
+│   │   ├── frontend.go            # Embedded SPA static handler
+│   │   └── migrations/            # golang-migrate .sql files (alt. path)
 │   ├── internal/
-│   │   ├── config/                 # Environment config (viper)
-│   │   ├── operator/               # Operator NKey loading, Account JWT signing
-│   │   ├── tenant/                 # Account lifecycle, resolver push/delete
-│   │   ├── credential/             # User JWT issuance, revocation, rotation
-│   │   ├── jetstream/              # Per-tenant NATS connection pool, Stream/KV CRUD
-│   │   ├── monitor/                # System Account subscriptions, WebSocket hub
-│   │   ├── api/                    # Router, middleware, handlers
-│   │   └── db/                     # Migrations, sqlc generated code
+│   │   ├── config/                # Environment config (viper)
+│   │   ├── operator/              # Operator NKey loading, Account JWT signing
+│   │   ├── tenant/                # Account lifecycle, resolver push/delete
+│   │   ├── credential/            # User JWT issuance, revocation
+│   │   ├── jetstream/             # Per-tenant NATS connection pool, Stream/Consumer/KV CRUD
+│   │   ├── monitor/               # System Account subscriptions, WebSocket hub
+│   │   ├── api/                   # Router, middleware, handlers
+│   │   └── db/                    # Migrations, sqlc generated code
 │   ├── go.mod
-│   └── .env                        # Local env (gitignored)
+│   └── .env                       # Local env (gitignored)
 ├── frontend/
 │   ├── src/
 │   │   ├── api/                    # TanStack Query hooks
