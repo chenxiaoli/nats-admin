@@ -198,7 +198,9 @@ The included `docker-compose.yml` is production-shaped: it runs NATS, the manage
 
 ## Direct Server Deployment (Linux + systemd)
 
-Use this when you want a single VM running the binary, Postgres, and NATS without Docker. The build produces one self-contained `nats-admin` binary with the SPA and SQL migrations embedded via `//go:embed`.
+Run the `nats-admin` binary directly on a host (no Docker). PostgreSQL and NATS can live on this host, on separate VMs, or be managed services (RDS, Cloud SQL, Synadia, etc.) — point `DATABASE_URL` and `NATS_URL` at wherever they actually are.
+
+The build produces one self-contained binary with the SPA and SQL migrations embedded via `//go:embed`, so there is exactly one artifact to ship.
 
 ### 1. Build the binary (on a build host)
 
@@ -217,21 +219,22 @@ CGO_ENABLED=0 go build -ldflags="-s -w" -o nats-admin ./cmd/nats-admin
 
 Copy `nats-admin` to the server at `/usr/local/bin/nats-admin`.
 
-### 2. Install PostgreSQL and NATS on the server
+### 2. Make sure PostgreSQL and NATS are reachable
+
+They do **not** have to run on this host. From the server, verify you can reach them:
 
 ```bash
-# Debian/Ubuntu example
-apt install -y postgresql
-sudo -u postgres createuser -P nats_admin
-sudo -u postgres createdb -O nats_admin nats_admin
-
-# NATS Server (https://docs.nats.io/running-a-nats-service/introduction/installation)
-apt install -y nats-server
+psql "postgres://nats_admin:<pw>@<pg-host>:5432/nats_admin?sslmode=require" -c '\conninfo'
+nc -vz <nats-host> 4222
 ```
 
-Place `nats/server.conf` and `nats/operator.jwt` at `/etc/nats/`, then:
+If you do want to run them on the same host (dev/single-VM setup):
 
 ```bash
+apt install -y postgresql nats-server
+sudo -u postgres createuser -P nats_admin
+sudo -u postgres createdb -O nats_admin nats_admin
+# place server.conf + operator.jwt at /etc/nats/, then:
 systemctl enable --now postgresql nats-server
 ```
 
@@ -246,13 +249,13 @@ The command prints `OPERATOR_SEED`, `SYSTEM_ACCOUNT_SEED`, and the Operator JWT 
 
 ### 4. Configure env
 
-Create `/etc/nats-admin/env` (mode `0600`, owner `root:root`):
+Create `/etc/nats-admin/env` (mode `0600`, owner `root:root`). Replace the host placeholders with wherever Postgres and NATS actually live:
 
 ```env
 PORT=8080
 ENV=production
-DATABASE_URL=postgres://nats_admin:<pw>@127.0.0.1:5432/nats_admin?sslmode=disable
-NATS_URL=nats://127.0.0.1:4222
+DATABASE_URL=postgres://nats_admin:<pw>@<pg-host>:5432/nats_admin?sslmode=require
+NATS_URL=nats://<nats-host>:4222
 OPERATOR_SEED=SO...
 SYSTEM_ACCOUNT_SEED=SA...
 MASTER_KEY=<64-char hex, openssl rand -hex 32>
@@ -276,7 +279,7 @@ Create `/etc/systemd/system/nats-admin.service`:
 ```ini
 [Unit]
 Description=NATS Admin
-After=network-online.target postgresql.service nats-server.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
