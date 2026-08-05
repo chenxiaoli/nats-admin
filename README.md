@@ -186,7 +186,7 @@ Frontend dev server runs on `:5173` with API proxy to `:8080`. Login with the us
 - **NATS Server**: Use the provided `nats/server.conf` as a base. In production, enable TLS on client and leafnode ports, and restrict the monitoring endpoint to internal networks.
 - **Database**: Use managed PostgreSQL with SSL. Run migrations as part of the deploy pipeline.
 - **Resolver Directory**: Mount as a persistent volume. The backend re-seeds on startup, but a warm resolver reduces initial latency.
-- **Frontend**: Build with `pnpm build`, serve the `dist/` directory as static files.
+- **Frontend**: Embedded into the binary at build time (`pnpm build` output copied to `backend/cmd/nats-admin/frontend_dist/`); no separate static-file step at runtime.
 
 ### Docker Compose
 
@@ -195,6 +195,143 @@ The included `docker-compose.yml` is production-shaped: it runs NATS, the manage
 1. Provide a managed Postgres (RDS, Cloud SQL) and pass `DATABASE_URL` with SSL.
 2. Mount a production `nats/server.conf` with TLS and appropriate `operator` JWT path.
 3. Store `OPERATOR_SEED`, `SYSTEM_ACCOUNT_SEED`, `MASTER_KEY`, `JWT_SECRET`, `ADMIN_PASSWORD` in your secrets manager and inject via `environment` or `env_file`.
+
+## Direct Server Deployment (Linux + systemd)
+
+Use this when you want a single VM running the binary, Postgres, and NATS without Docker. The build produces one self-contained `nats-admin` binary with the SPA and SQL migrations embedded via `//go:embed`.
+
+### 1. Build the binary (on a build host)
+
+```bash
+# Frontend → backend/cmd/nats-admin/frontend_dist/
+cd frontend
+pnpm install --frozen-lockfile
+pnpm build
+mkdir -p ../backend/cmd/nats-admin/frontend_dist
+cp -r dist/* ../backend/cmd/nats-admin/frontend_dist/
+
+# Backend → ./nats-admin (single static binary, embedded SPA + migrations)
+cd ../backend
+CGO_ENABLED=0 go build -ldflags="-s -w" -o nats-admin ./cmd/nats-admin
+```
+
+Copy `nats-admin` to the server at `/usr/local/bin/nats-admin`.
+
+### 2. Install PostgreSQL and NATS on the server
+
+```bash
+# Debian/Ubuntu example
+apt install -y postgresql
+sudo -u postgres createuser -P nats_admin
+sudo -u postgres createdb -O nats_admin nats_admin
+
+# NATS Server (https://docs.nats.io/running-a-nats-service/introduction/installation)
+apt install -y nats-server
+```
+
+Place `nats/server.conf` and `nats/operator.jwt` at `/etc/nats/`, then:
+
+```bash
+systemctl enable --now postgresql nats-server
+```
+
+### 3. First-time Operator bootstrap (one-off)
+
+```bash
+sudo -u nats-admin ADMIN_PASSWORD='<your-password>' \
+  /usr/local/bin/nats-admin bootstrap
+```
+
+The command prints `OPERATOR_SEED`, `SYSTEM_ACCOUNT_SEED`, and the Operator JWT — copy them into `/etc/nats-admin/env` and `/etc/nats/operator.jwt`.
+
+### 4. Configure env
+
+Create `/etc/nats-admin/env` (mode `0600`, owner `root:root`):
+
+```env
+PORT=8080
+ENV=production
+DATABASE_URL=postgres://nats_admin:<pw>@127.0.0.1:5432/nats_admin?sslmode=disable
+NATS_URL=nats://127.0.0.1:4222
+OPERATOR_SEED=SO...
+SYSTEM_ACCOUNT_SEED=SA...
+MASTER_KEY=<64-char hex, openssl rand -hex 32>
+JWT_SECRET=<64-char hex, openssl rand -hex 32>
+JWT_EXPIRY=24h
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=<your-password>
+```
+
+### 5. Run migrations
+
+```bash
+sudo -u nats-admin set -a && . /etc/nats-admin/env && \
+  /usr/local/bin/nats-admin migrate up "$DATABASE_URL"
+```
+
+### 6. systemd unit
+
+Create `/etc/systemd/system/nats-admin.service`:
+
+```ini
+[Unit]
+Description=NATS Admin
+After=network-online.target postgresql.service nats-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nats-admin
+Group=nats-admin
+EnvironmentFile=/etc/nats-admin/env
+ExecStart=/usr/local/bin/nats-admin server
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/nats-admin
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+useradd --system --home /var/lib/nats-admin --shell /usr/sbin/nologin nats-admin
+mkdir -p /var/lib/nats-admin && chown nats-admin:nats-admin /var/lib/nats-admin
+systemctl daemon-reload
+systemctl enable --now nats-admin
+journalctl -u nats-admin -f     # tail logs
+```
+
+### 7. TLS via reverse proxy (recommended)
+
+The binary speaks plain HTTP on `:8080`. Terminate TLS in front:
+
+```bash
+apt install -y caddy
+```
+
+`/etc/caddy/Caddyfile`:
+
+```caddy
+admin.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+```bash
+systemctl reload caddy
+```
+
+### 8. Upgrades
+
+```bash
+# After copying a new binary to /usr/local/bin/nats-admin
+sudo -u postgres /usr/local/bin/nats-admin migrate up "$(grep DATABASE_URL /etc/nats-admin/env | cut -d= -f2-)" # if migrations changed
+systemctl restart nats-admin
+```
 
 ## Project Structure
 
