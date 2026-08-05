@@ -2,6 +2,8 @@
 backend/server
 backend/migrate
 backend/bootstrap
+backend/nats-admin
+backend/cmd/nats-admin/frontend_dist
 *.test
 *.out
 *.prof

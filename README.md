@@ -205,19 +205,13 @@ The build produces one self-contained binary with the SPA and SQL migrations emb
 ### 1. Build the binary (on a build host)
 
 ```bash
-# Frontend → backend/cmd/nats-admin/frontend_dist/
-cd frontend
-pnpm install --frozen-lockfile
-pnpm build
-mkdir -p ../backend/cmd/nats-admin/frontend_dist
-cp -r dist/* ../backend/cmd/nats-admin/frontend_dist/
-
-# Backend → ./nats-admin (single static binary, embedded SPA + migrations)
-cd ../backend
-CGO_ENABLED=0 go build -ldflags="-s -w" -o nats-admin ./cmd/nats-admin
+scripts/build.sh                  # default: linux/amd64 → backend/nats-admin
+# or: GOOS=darwin GOARCH=arm64 scripts/build.sh
 ```
 
-Copy `nats-admin` to the server at `/usr/local/bin/nats-admin`.
+The script runs `pnpm build`, copies the SPA into the embed path, and runs `go build` with CGO disabled. A built-in sanity check aborts the build if the embedded bundle still uses a stale `email` payload (the bug that bit us before). Output is a single static binary at `backend/nats-admin` with the SPA and SQL migrations embedded via `//go:embed`.
+
+Copy `backend/nats-admin` to the server at `/usr/local/bin/nats-admin`.
 
 ### 2. Make sure PostgreSQL and NATS are reachable
 
