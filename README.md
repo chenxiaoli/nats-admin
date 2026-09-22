@@ -33,7 +33,7 @@ User NKey     (SU...)  ─embedded─▶ .creds file  (one-time download)
 |-------|--------|---------|
 | Backend | Go 1.22+ | NATS ecosystem has no non-Go alternatives for nkeys/jwt |
 | HTTP Router | chi v5 | Lightweight middleware composition |
-| Database | PostgreSQL 16 | Tenant metadata, encrypted keys |
+| Database | PostgreSQL 18 | Tenant metadata, encrypted keys |
 | DB Access | pgx/v5 | Direct SQL, no ORM |
 | Frontend | React 18 + Vite + TypeScript | SPA |
 | UI | TailwindCSS | Utility-first styling |

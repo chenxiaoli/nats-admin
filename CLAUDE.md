@@ -9,7 +9,7 @@ NATS 多租户管理后台：Operator/Account/User 生命周期、JetStream 资�
 |-------------|------------------------------|-------------------------------------|
 | Backend     | Go 1.22+                     | nkeys/jwt/v2/nats.go 无替代方案     |
 | HTTP        | chi v5                       | 轻量，middleware 组合最干净         |
-| DB          | PostgreSQL 16                |                                     |
+| DB          | PostgreSQL 18                |                                     |
 | DB Access   | sqlc + pgx/v5                | 类型安全，不用 ORM                  |
 | Frontend    | React 18 + Vite + TypeScript |                                     |
 | UI          | shadcn/ui + TailwindCSS      |                                     |
