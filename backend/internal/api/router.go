@@ -13,6 +13,7 @@ import (
 type Deps struct {
 	Pool       *pgxpool.Pool
 	JWTSecret  []byte
+	APIKeys    map[string]string
 	Auth       *handler.AuthHandler
 	Tenants    *handler.TenantsHandler
 	Creds      *handler.CredentialsHandler
@@ -26,7 +27,7 @@ func NewRouter(d Deps) *chi.Mux {
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{"*"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Authorization", "Content-Type"},
+		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-API-Key"},
 		AllowCredentials: false,
 	}))
 
@@ -34,7 +35,7 @@ func NewRouter(d Deps) *chi.Mux {
 		r.Post("/auth/login", d.Auth.Login)
 
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.RequireAdmin(d.JWTSecret))
+			r.Use(middleware.RequireAdminOrAPIKey(d.JWTSecret, d.APIKeys))
 			r.Post("/auth/refresh", d.Auth.Login)
 
 			r.Route("/tenants", func(r chi.Router) {

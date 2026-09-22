@@ -110,6 +110,7 @@ func runServer() error {
 	router := api.NewRouter(api.Deps{
 		Pool:       pool,
 		JWTSecret:  cfg.JWTSecret,
+		APIKeys:    cfg.APIKeys,
 		Auth:       handler.NewAuthHandler(cfg.AdminUsername, string(adminHash), cfg.JWTSecret, cfg.JWTExpiry),
 		Tenants:    handler.NewTenantsHandler(tenantSvc),
 		Creds:      handler.NewCredentialsHandler(credSvc),

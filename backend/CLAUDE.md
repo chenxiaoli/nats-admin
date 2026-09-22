@@ -85,6 +85,7 @@ WS     /api/v1/ws/monitor
 
 - 浏览器：`/api/v1/auth/login` 拿到 HS256 JWT，作为 `Authorization: Bearer <jwt>`
 - 单一管理员凭据由 env 配置（`ADMIN_USERNAME` / `ADMIN_PASSWORD`），启动时 bcrypt cost=12 预哈希后比对
+- 机器调用方（服务/agent）：`X-API-Key: <key>`，key 静态配置在 `API_KEYS`（`名字:key` 逗号分隔），与管理员同等权限；中间件 `RequireAdminOrAPIKey` 先查该头（sha256 + ConstantTimeCompare），无头回落 JWT；context 身份为 key 名字，可归因。空 `API_KEYS` = 关闭
 
 ## Resolver 同步与自愈
 
@@ -138,6 +139,7 @@ MASTER_KEY=<64-char hex, 32 bytes>   # AES-256 key
 JWT_SECRET=<64 chars>
 JWT_EXPIRY=24h
 RECONCILE_INTERVAL=2m               # 周期全量重推 active 租户的间隔
+API_KEYS=svc:key1,agent:key2        # 机器调用方 X-API-Key（可选，空=关闭）
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=changeme
 ```

@@ -23,6 +23,7 @@ type Config struct {
 	ReconcileInterval      time.Duration
 	AdminUsername string
 	AdminPassword string
+	APIKeys       map[string]string
 }
 
 func Load() (*Config, error) {
@@ -61,6 +62,11 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("JWT_SECRET must be at least 32 bytes, got %d", len(js))
 	}
 
+	apiKeys, err := parseAPIKeys(v.GetString("API_KEYS"))
+	if err != nil {
+		return nil, err
+	}
+
 	expiry := v.GetDuration("JWT_EXPIRY")
 	if expiry == 0 {
 		expiry = 24 * time.Hour
@@ -84,7 +90,36 @@ func Load() (*Config, error) {
 		ReconcileInterval:      reconcileEvery,
 		AdminUsername: v.GetString("ADMIN_USERNAME"),
 		AdminPassword: v.GetString("ADMIN_PASSWORD"),
+		APIKeys:       apiKeys,
 	}, nil
+}
+
+// parseAPIKeys parses API_KEYS ("name:key,name:key") into a lookup map for
+// X-API-Key authentication. Entries are whitespace-trimmed; empty names,
+// empty keys, or duplicate names are configuration errors. Empty input
+// disables API key auth entirely.
+func parseAPIKeys(raw string) (map[string]string, error) {
+	out := make(map[string]string)
+	if strings.TrimSpace(raw) == "" {
+		return out, nil
+	}
+	for i, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		name, key, found := strings.Cut(entry, ":")
+		name = strings.TrimSpace(name)
+		key = strings.TrimSpace(key)
+		if !found || name == "" || key == "" {
+			return nil, fmt.Errorf("API_KEYS entry %d (%q) must be name:key with both non-empty", i+1, entry)
+		}
+		if _, dup := out[name]; dup {
+			return nil, fmt.Errorf("API_KEYS has duplicate name %q", name)
+		}
+		out[name] = key
+	}
+	return out, nil
 }
 
 func setDefaults(v *viper.Viper) {

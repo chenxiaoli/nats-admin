@@ -125,6 +125,18 @@ Frontend dev server runs on `:5173` with API proxy to `:8080`. Login with the us
 | POST | `/api/v1/auth/login` | Admin login `{username, password}` → JWT |
 | POST | `/api/v1/auth/refresh` | Refresh JWT (re-validates credentials) |
 
+Two authentication methods, both with full admin access:
+
+- **Browser/admin UI**: `Authorization: Bearer <jwt>` from `/auth/login`
+- **Machine callers (services/agents)**: `X-API-Key: <key>` — static keys configured
+  in `API_KEYS` (`name:key` comma-separated env var, e.g.
+  `API_KEYS=billing-svc:9f2c...,agent-runner:3a71...`). Generate with
+  `openssl rand -hex 32`. Empty `API_KEYS` disables this path.
+
+```bash
+curl -H "X-API-Key: $KEY" http://localhost:8080/api/v1/tenants
+```
+
 ### Tenants
 
 | Method | Path | Description |
