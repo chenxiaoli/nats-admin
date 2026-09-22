@@ -1,4 +1,4 @@
-import { useServerStats, useAccountStats } from '@/api/monitor';
+import { useServerStats, useAccountStats, useResolverHealth, useReconcile } from '@/api/monitor';
 import { formatBytes, formatNumber } from '@/lib/utils';
 import { useTenants } from '@/api/tenants';
 
@@ -6,12 +6,39 @@ export default function DashboardPage() {
   const { data: tenants } = useTenants();
   const { data: servers } = useServerStats();
   const { data: accounts } = useAccountStats();
+  const { data: health } = useResolverHealth();
+  const reconcile = useReconcile();
 
   const activeTenants = tenants?.filter((t) => t.status === 'active').length ?? 0;
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">概览</h1>
+
+      {health && (health.unsynced_count > 0 || !health.sys_conn.up) && (
+        <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700">
+          <div className="font-semibold">
+            {!health.sys_conn.up
+              ? 'NATS System 连接断开'
+              : `${health.unsynced_count} 个租户 Resolver 未同步`}
+          </div>
+          {!health.sys_conn.up && health.sys_conn.last_error && (
+            <div className="mt-1 break-all font-mono text-xs">{health.sys_conn.last_error}</div>
+          )}
+          {health.unsynced?.slice(0, 3).map((u) => (
+            <div key={u.tenant_id} className="mt-1">
+              {u.name}：<span className="break-all font-mono text-xs">{u.resolver_error}</span>
+            </div>
+          ))}
+          <button
+            onClick={() => reconcile.mutate()}
+            disabled={reconcile.isPending}
+            className="mt-2 rounded-md bg-red-600 px-3 py-1.5 text-xs text-white disabled:opacity-50"
+          >
+            {reconcile.isPending ? '重推中…' : '立即全量重推'}
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-4 gap-4">
         <Card label="租户数" value={String(tenants?.length ?? 0)} sub={`活跃 ${activeTenants}`} />

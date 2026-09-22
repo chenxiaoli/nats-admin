@@ -44,6 +44,8 @@ export default function TenantOverview() {
     if (ok) activateTenant.mutate(tenantId);
   };
 
+  const handleResync = () => activateTenant.mutate(tenantId);
+
   const handleDelete = async () => {
     const ok = await confirm({ title: '删除租户', message: `确定要删除 ${t.name} 吗？此操作不可撤销。`, danger: true, confirmLabel: '删除' });
     if (ok) deleteTenant.mutate(tenantId, { onSuccess: () => navigate('/tenants') });
@@ -61,10 +63,24 @@ export default function TenantOverview() {
     ['Max Subscriptions', formatNumber(t.max_subscriptions)],
     ['创建时间', new Date(t.created_at).toLocaleString('zh-CN')],
     ['更新时间', new Date(t.updated_at).toLocaleString('zh-CN')],
+    ['Resolver 同步', t.resolver_synced ? '已同步' : '未同步'],
   ];
 
   return (
     <div className="space-y-6">
+      {t.status === 'active' && !t.resolver_synced && (
+        <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700">
+          <div className="font-semibold">Resolver 未同步——该租户下签发的凭证当前无法连接 NATS</div>
+          <div className="mt-1 break-all font-mono text-xs">{t.resolver_error ?? '未知原因'}</div>
+          <button
+            onClick={handleResync}
+            disabled={activateTenant.isPending}
+            className="mt-2 rounded-md bg-red-600 px-3 py-1.5 text-xs text-white disabled:opacity-50"
+          >
+            {activateTenant.isPending ? '推送中…' : '重新推送'}
+          </button>
+        </div>
+      )}
       <div className="rounded-lg border bg-white p-5">
         <div className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm">
           {fields.map(([label, value]) => (

@@ -29,7 +29,17 @@ export default function TenantsList() {
             <tr key={t.id} className="border-b">
               <td className="p-2">{t.name}</td>
               <td className="p-2 font-mono text-xs">{t.slug}</td>
-              <td className="p-2">{t.status}</td>
+              <td className="p-2">
+                {t.status}
+                {t.status === 'active' && !t.resolver_synced && (
+                  <span
+                    title={t.resolver_error ?? ''}
+                    className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-700"
+                  >
+                    未同步
+                  </span>
+                )}
+              </td>
               <td className="p-2 font-mono text-xs">{t.account_public_key}</td>
               <td className="p-2">{t.js_max_streams}</td>
               <td className="p-2">
