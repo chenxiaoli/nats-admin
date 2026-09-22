@@ -172,7 +172,7 @@ func (s *Service) UpdateLimits(ctx context.Context, id uuid.UUID, req CreateRequ
 		return nil, err
 	}
 	if err := s.pushAndRecord(ctx, id, newJWT); err != nil {
-		return nil, fmt.Errorf("push updated jwt (db now stale, manual reconcile required): %w", err)
+		return nil, fmt.Errorf("limits 已写入 DB，但 push 失败已记录（resolver_error），后台周期 reconcile 会自动重推；也可在管理后台手动重推: %w", err)
 	}
 	return t, nil
 }

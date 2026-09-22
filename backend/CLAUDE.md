@@ -92,6 +92,7 @@ WS     /api/v1/ws/monitor
 - 创建租户在 resolver 不可达/push 被拒时硬失败（HTTP 503）并回滚，杜绝「DB 有、resolver 无」的漂移
 - `superviseSysConn`：sys 连接永久断开后重拨并重挂 resolver/monitor
 - `runReconcile`：启动即推 + 每 `RECONCILE_INTERVAL` 全量幂等重推 active 租户
+- supervisor 只重建 system 连接，不重推 system account JWT 本身；若漂移源于 SYS JWT 缺失（如 operator 更换），需按 bootstrap 流程重新植入后再等自动恢复
 
 ## 连接池（per-tenant）
 
