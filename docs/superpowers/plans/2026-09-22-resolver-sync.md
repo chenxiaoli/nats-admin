@@ -218,6 +218,7 @@ import (
 )
 ```
 
+```go
 // --- fake Repo ---
 
 type fakeRepo struct {
