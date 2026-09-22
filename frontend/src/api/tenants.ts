@@ -16,6 +16,9 @@ export interface Tenant {
   status: 'active' | 'suspended' | 'deleted';
   created_at: string;
   updated_at: string;
+  resolver_synced: boolean;
+  resolver_error: string | null;
+  synced_at: string | null;
 }
 
 export interface CreateTenantReq {

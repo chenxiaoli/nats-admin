@@ -67,7 +67,11 @@ export const useActivateTenant = () => {
     mutationFn: async (id: string) => {
       await client.post(`/tenants/${id}/activate`);
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['tenants'] }),
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: ['tenants'] });
+      qc.invalidateQueries({ queryKey: ['tenant', id] });
+      qc.invalidateQueries({ queryKey: ['monitor', 'resolver'] });
+    },
   });
 };
 

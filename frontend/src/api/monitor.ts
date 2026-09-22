@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { client } from './client';
 
 export interface ServerStats {
@@ -51,3 +51,44 @@ export function useMonitorWS() {
   }, []);
   return data;
 }
+
+export interface ResolverSysConn {
+  up: boolean;
+  last_error?: string;
+  since: string;
+  last_reconcile_at?: string;
+}
+
+export interface UnsyncedTenant {
+  tenant_id: string;
+  name: string;
+  account_public_key: string;
+  resolver_error?: string;
+  updated_at: string;
+}
+
+export interface ResolverHealth {
+  sys_conn: ResolverSysConn;
+  last_reconcile_at?: string;
+  unsynced_count: number;
+  unsynced: UnsyncedTenant[] | null;
+}
+
+export const useResolverHealth = () =>
+  useQuery({
+    queryKey: ['monitor', 'resolver'],
+    queryFn: async () => (await client.get<ResolverHealth>('/monitor/resolver')).data,
+    refetchInterval: 30000,
+  });
+
+export const useReconcile = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      (await client.post<{ pushed: number; failed: number }>('/admin/reconcile')).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['tenants'] });
+      qc.invalidateQueries({ queryKey: ['monitor', 'resolver'] });
+    },
+  });
+};
