@@ -55,13 +55,13 @@ func runServer() error {
 		}
 	}
 
-	var sysConn *nats.Conn
-	var res *tenant.Resolver
-	sysConn, err = connectSystemAccount(cfg, op)
+	sysConn, err := connectSystemAccount(cfg)
 	if err != nil {
-		log.Printf("warn: system account connection failed: %v (resolver/monitor unavailable)", err)
-	} else {
-		res = tenant.NewResolver(sysConn)
+		log.Printf("warn: system account connection failed: %v (supervisor will retry)", err)
+		sysConn = nil
+	}
+	res := tenant.NewResolver(sysConn)
+	if sysConn != nil {
 		if err := pushSystemAccountJWT(ctx, cfg, op, res); err != nil {
 			log.Printf("warn: push system account jwt to cluster: %v", err)
 		}
@@ -69,21 +69,6 @@ func runServer() error {
 
 	tenantSvc := tenant.NewService(tenant.NewRepository(pool), res, op, cfg.MasterKey)
 	credSvc := credential.NewService(credential.NewPgRepository(pool), tenantSvc, op, cfg.MasterKey)
-
-	if res != nil {
-		if results, err := tenantSvc.ReconcileAll(ctx); err != nil {
-			log.Printf("warn: reconcile failed: %v", err)
-		} else {
-			failed := 0
-			for _, r := range results {
-				if !r.OK {
-					failed++
-					log.Printf("reconcile: push %s (%s) failed: %s", r.Name, r.AccountPublicKey, r.Error)
-				}
-			}
-			log.Printf("reconcile: pushed %d tenant jwt(s) (%d failed)", len(results)-failed, failed)
-		}
-	}
 
 	jsMgr := jetstream.NewManager(cfg.NATSURL)
 	defer jsMgr.Close()
@@ -113,6 +98,9 @@ func runServer() error {
 	if err := mon.Start(ctx); err != nil {
 		log.Printf("warn: monitor start failed: %v", err)
 	}
+
+	go superviseSysConn(ctx, cfg, res, mon, sysConn)
+	go runReconcile(ctx, tenantSvc, res, cfg.ReconcileInterval)
 
 	adminHash, err := bcrypt.GenerateFromPassword([]byte(cfg.AdminPassword), 12)
 	if err != nil {
@@ -149,7 +137,7 @@ func runServer() error {
 	return srv.ListenAndServe()
 }
 
-func connectSystemAccount(cfg *config.Config, op *operator.Operator) (*nats.Conn, error) {
+func connectSystemAccount(cfg *config.Config) (*nats.Conn, error) {
 	sakp, err := nkeys.FromSeed([]byte(cfg.SysAccountSeed))
 	if err != nil {
 		return nil, fmt.Errorf("parse sys account seed: %w", err)
@@ -177,7 +165,78 @@ func connectSystemAccount(cfg *config.Config, op *operator.Operator) (*nats.Conn
 
 	return nats.Connect(cfg.NATSURL,
 		nats.UserJWTAndSeed(sysUserJWT, string(uSeed)),
+		nats.MaxReconnects(-1),
+		nats.ReconnectWait(2*time.Second),
+		nats.RetryOnFailedConnect(true),
+		nats.Timeout(5*time.Second),
 	)
+}
+
+// superviseSysConn redials the system account connection when it is
+// permanently closed (e.g. auth rejected after an operator change) and
+// re-attaches the resolver and monitor to the new conn.
+func superviseSysConn(ctx context.Context, cfg *config.Config, res *tenant.Resolver, mon *monitor.Monitor, conn *nats.Conn) {
+	for {
+		select {
+		case <-ctx.Done():
+			if conn != nil {
+				conn.Close()
+			}
+			return
+		case <-time.After(5 * time.Second):
+		}
+		if conn != nil && !conn.IsClosed() {
+			continue
+		}
+		nc, err := connectSystemAccount(cfg)
+		if err != nil {
+			res.SetLastError(err.Error())
+			continue
+		}
+		conn = nc
+		res.SetConn(nc)
+		mon.SetConn(nc)
+		if err := mon.Restart(ctx); err != nil {
+			log.Printf("warn: monitor restart after redial: %v", err)
+		}
+		log.Printf("system account connection re-established")
+	}
+}
+
+// runReconcile pushes all active tenant JWTs immediately, then on every
+// tick. Full re-push (not delta) on purpose: the resolver dir is the
+// server's truth and can lose files without the DB knowing.
+func runReconcile(ctx context.Context, svc *tenant.Service, res *tenant.Resolver, interval time.Duration) {
+	if interval <= 0 {
+		interval = 2 * time.Minute
+	}
+	run := func() {
+		results, err := svc.ReconcileAll(ctx)
+		if err != nil {
+			log.Printf("warn: reconcile failed: %v", err)
+			return
+		}
+		failed := 0
+		for _, r := range results {
+			if !r.OK {
+				failed++
+				log.Printf("reconcile: push %s (%s) failed: %s", r.Name, r.AccountPublicKey, r.Error)
+			}
+		}
+		res.SetLastReconcileAt(time.Now().UTC())
+		log.Printf("reconcile: pushed %d tenant jwt(s) (%d failed)", len(results)-failed, failed)
+	}
+	run()
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			run()
+		}
+	}
 }
 
 func seedSystemAccountJWT(cfg *config.Config, op *operator.Operator) error {

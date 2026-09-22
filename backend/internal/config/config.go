@@ -20,6 +20,7 @@ type Config struct {
 	MasterKey              []byte
 	JWTSecret              []byte
 	JWTExpiry              time.Duration
+	ReconcileInterval      time.Duration
 	AdminUsername string
 	AdminPassword string
 }
@@ -64,6 +65,10 @@ func Load() (*Config, error) {
 	if expiry == 0 {
 		expiry = 24 * time.Hour
 	}
+	reconcileEvery := v.GetDuration("RECONCILE_INTERVAL")
+	if reconcileEvery <= 0 {
+		reconcileEvery = 2 * time.Minute
+	}
 
 	return &Config{
 		Port:                   v.GetString("PORT"),
@@ -76,6 +81,7 @@ func Load() (*Config, error) {
 		MasterKey:              mk,
 		JWTSecret:              js,
 		JWTExpiry:              expiry,
+		ReconcileInterval:      reconcileEvery,
 		AdminUsername: v.GetString("ADMIN_USERNAME"),
 		AdminPassword: v.GetString("ADMIN_PASSWORD"),
 	}, nil
@@ -85,4 +91,5 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("PORT", "8080")
 	v.SetDefault("ENV", "development")
 	v.SetDefault("JWT_EXPIRY", "24h")
+	v.SetDefault("RECONCILE_INTERVAL", "2m")
 }

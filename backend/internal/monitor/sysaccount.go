@@ -44,6 +44,12 @@ func NewMonitor(sysConn *nats.Conn) *Monitor {
 }
 
 func (m *Monitor) Start(ctx context.Context) error {
+	// Hold m.mu across setup: SetConn (supervisor redial) and Stop can run
+	// concurrently with Start, and both touch m.conn / m.subs. nats.Conn
+	// Subscribe only enqueues locally (no network round-trip), so holding
+	// the lock here does not block on the network.
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.conn == nil {
 		return nil
 	}
@@ -139,6 +145,8 @@ func (m *Monitor) Start(ctx context.Context) error {
 }
 
 func (m *Monitor) Stop() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for _, s := range m.subs {
 		_ = s.Unsubscribe()
 	}
