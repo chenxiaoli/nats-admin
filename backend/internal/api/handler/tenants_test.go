@@ -43,8 +43,12 @@ func (f *hfRepo) UpdateAccountJWT(_ context.Context, id uuid.UUID, j string) err
 	f.tenants[id].AccountJWT = j
 	return nil
 }
-func (f *hfRepo) UpdateResolverState(_ context.Context, _ uuid.UUID, _ bool, _ *string) error {
+func (f *hfRepo) UpdateResolverState(_ context.Context, id uuid.UUID, synced bool, errMsg *string) error {
 	f.stateCalls++
+	if t, ok := f.tenants[id]; ok {
+		t.ResolverSynced = synced
+		t.ResolverError = errMsg
+	}
 	return nil
 }
 func (f *hfRepo) SetStatus(_ context.Context, id uuid.UUID, s string) error { f.tenants[id].Status = s; return nil }
@@ -67,17 +71,18 @@ func (f *hfPusher) Push(_ context.Context, _ string) error {
 }
 func (f *hfPusher) Delete(_ context.Context, _ string) error { return nil }
 
-func newHandlerSvc(t *testing.T, pusher tenant.Pusher) *tenant.Service {
+func newHandlerSvc(t *testing.T, pusher tenant.Pusher) (*tenant.Service, *hfRepo) {
 	t.Helper()
 	okp, _ := nkeys.CreateOperator()
 	seed, _ := okp.Seed()
 	t.Setenv("OPERATOR_SEED", string(seed))
 	op, _ := operator.LoadFromEnv()
-	return tenant.NewService(&hfRepo{tenants: map[uuid.UUID]*tenant.Tenant{}}, pusher, op, make([]byte, 32))
+	repo := &hfRepo{tenants: map[uuid.UUID]*tenant.Tenant{}}
+	return tenant.NewService(repo, pusher, op, make([]byte, 32)), repo
 }
 
 func TestCreate_Returns503WhenResolverUnreachable(t *testing.T) {
-	svc := newHandlerSvc(t, nil)
+	svc, _ := newHandlerSvc(t, nil)
 	h := NewTenantsHandler(svc)
 
 	req := httptest.NewRequest(http.MethodPost, "/tenants", strings.NewReader(`{"name":"acme","slug":"acme"}`))
@@ -93,7 +98,7 @@ func TestCreate_Returns503WhenResolverUnreachable(t *testing.T) {
 }
 
 func TestCreate_Returns503WhenPushRejected(t *testing.T) {
-	svc := newHandlerSvc(t, &hfPusher{err: errors.New("bad operator")})
+	svc, _ := newHandlerSvc(t, &hfPusher{err: errors.New("bad operator")})
 	h := NewTenantsHandler(svc)
 
 	req := httptest.NewRequest(http.MethodPost, "/tenants", strings.NewReader(`{"name":"acme","slug":"acme"}`))
@@ -106,7 +111,7 @@ func TestCreate_Returns503WhenPushRejected(t *testing.T) {
 }
 
 func TestReconcile_ReturnsDetail(t *testing.T) {
-	svc := newHandlerSvc(t, &hfPusher{})
+	svc, _ := newHandlerSvc(t, &hfPusher{})
 	if _, err := svc.Create(context.Background(), tenant.CreateRequest{Name: "a", Slug: "a"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}

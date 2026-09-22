@@ -3,10 +3,12 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/chenxiaoli/nats-admin/internal/api/middleware"
 	"github.com/chenxiaoli/nats-admin/internal/jetstream"
 	"github.com/chenxiaoli/nats-admin/internal/monitor"
+	"github.com/chenxiaoli/nats-admin/internal/tenant"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -159,12 +161,52 @@ func (h *JetStreamHandler) DeleteConsumer(w http.ResponseWriter, r *http.Request
 }
 
 type MonitorHandler struct {
-	mon *monitor.Monitor
-	hub *monitor.Hub
+	mon     *monitor.Monitor
+	hub     *monitor.Hub
+	tenants *tenant.Service
+	res     *tenant.Resolver
 }
 
-func NewMonitorHandler(mon *monitor.Monitor, hub *monitor.Hub) *MonitorHandler {
-	return &MonitorHandler{mon: mon, hub: hub}
+func NewMonitorHandler(mon *monitor.Monitor, hub *monitor.Hub, tenants *tenant.Service, res *tenant.Resolver) *MonitorHandler {
+	return &MonitorHandler{mon: mon, hub: hub, tenants: tenants, res: res}
+}
+
+func (h *MonitorHandler) ResolverHealth(w http.ResponseWriter, r *http.Request) {
+	st := h.res.Status()
+	ts, err := h.tenants.List(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	type unsyncedTenant struct {
+		TenantID         uuid.UUID `json:"tenant_id"`
+		Name             string    `json:"name"`
+		AccountPublicKey string    `json:"account_public_key"`
+		ResolverError    string    `json:"resolver_error,omitempty"`
+		UpdatedAt        time.Time `json:"updated_at"`
+	}
+	var unsynced []unsyncedTenant
+	for _, t := range ts {
+		if t.Status != "active" || t.ResolverSynced {
+			continue
+		}
+		u := unsyncedTenant{
+			TenantID:         t.ID,
+			Name:             t.Name,
+			AccountPublicKey: t.AccountPublicKey,
+			UpdatedAt:        t.UpdatedAt,
+		}
+		if t.ResolverError != nil {
+			u.ResolverError = *t.ResolverError
+		}
+		unsynced = append(unsynced, u)
+	}
+	writeJSON(w, map[string]any{
+		"sys_conn":          st,
+		"last_reconcile_at": st.LastReconcileAt,
+		"unsynced_count":    len(unsynced),
+		"unsynced":          unsynced,
+	})
 }
 
 func (h *MonitorHandler) Servers(w http.ResponseWriter, _ *http.Request) {

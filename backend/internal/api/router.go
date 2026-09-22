@@ -64,6 +64,7 @@ func NewRouter(d Deps) *chi.Mux {
 				})
 			})
 			r.Get("/monitor/server", d.Mon.Servers)
+			r.Get("/monitor/resolver", d.Mon.ResolverHealth)
 			r.Get("/monitor/tenants", d.Mon.Tenants)
 			r.Get("/monitor/tenants/{id}", d.Mon.TenantStats)
 			r.Get("/ws/monitor", d.Mon.WebSocket)

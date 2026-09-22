@@ -126,7 +126,7 @@ func runServer() error {
 		Tenants:    handler.NewTenantsHandler(tenantSvc),
 		Creds:      handler.NewCredentialsHandler(credSvc),
 		JS:         handler.NewJetStreamHandler(jsAdmin),
-		Mon:        handler.NewMonitorHandler(mon, monHub),
+		Mon:        handler.NewMonitorHandler(mon, monHub, tenantSvc, res),
 		FrontendFS: mustSub(frontendFS, "frontend_dist"),
 	})
 
