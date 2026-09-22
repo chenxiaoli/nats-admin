@@ -71,10 +71,17 @@ func runServer() error {
 	credSvc := credential.NewService(credential.NewPgRepository(pool), tenantSvc, op, cfg.MasterKey)
 
 	if res != nil {
-		if pushed, failed, err := tenantSvc.ReconcileAll(ctx); err != nil {
+		if results, err := tenantSvc.ReconcileAll(ctx); err != nil {
 			log.Printf("warn: reconcile failed: %v", err)
 		} else {
-			log.Printf("reconcile: pushed %d tenant jwt(s) to resolver (%d skipped/failed)", pushed, failed)
+			failed := 0
+			for _, r := range results {
+				if !r.OK {
+					failed++
+					log.Printf("reconcile: push %s (%s) failed: %s", r.Name, r.AccountPublicKey, r.Error)
+				}
+			}
+			log.Printf("reconcile: pushed %d tenant jwt(s) (%d failed)", len(results)-failed, failed)
 		}
 	}
 

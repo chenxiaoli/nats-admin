@@ -254,28 +254,40 @@ func (s *Service) PushAccountJWT(ctx context.Context, id uuid.UUID, jwtStr strin
 	return s.pushAndRecord(ctx, id, jwtStr)
 }
 
-// ReconcileAll pushes every active tenant's account JWT to the resolver.
-// Idempotent: $SYS.REQ.CLAIMS.UPDATE overwrites the existing entry.
-// Used at backend startup so a wiped resolver (fresh container / disk loss)
-// is repopulated from the DB without manual intervention.
-func (s *Service) ReconcileAll(ctx context.Context) (pushed, failed int, err error) {
-	if s.resolver == nil {
-		return 0, 0, ErrPushUnreachable
-	}
-	tenants, err := s.List(ctx)
+// ReconcileResult is the per-tenant outcome of a reconcile pass.
+type ReconcileResult struct {
+	TenantID         uuid.UUID `json:"tenant_id"`
+	Name             string    `json:"name"`
+	AccountPublicKey string    `json:"account_public_key"`
+	OK               bool      `json:"ok"`
+	Error            string    `json:"error,omitempty"`
+}
+
+// ReconcileAll pushes every active tenant's account JWT to the resolver,
+// persisting per-tenant sync state. Idempotent: $SYS.REQ.CLAIMS.UPDATE
+// overwrites the existing entry. Used at startup and periodically so a
+// wiped resolver is repopulated from the DB without manual intervention.
+func (s *Service) ReconcileAll(ctx context.Context) ([]ReconcileResult, error) {
+	tenants, err := s.repo.List(ctx)
 	if err != nil {
-		return 0, 0, fmt.Errorf("list tenants: %w", err)
+		return nil, fmt.Errorf("list tenants: %w", err)
 	}
+	var results []ReconcileResult
 	for _, t := range tenants {
 		if t.Status != "active" {
 			continue
 		}
-		if pushErr := s.resolver.Push(ctx, t.AccountJWT); pushErr != nil {
-			failed++
-			log.Printf("reconcile: push %s (%s) failed: %v", t.Name, t.AccountPublicKey, pushErr)
-			continue
+		r := ReconcileResult{
+			TenantID:         t.ID,
+			Name:             t.Name,
+			AccountPublicKey: t.AccountPublicKey,
+			OK:               true,
 		}
-		pushed++
+		if err := s.pushAndRecord(ctx, t.ID, t.AccountJWT); err != nil {
+			r.OK = false
+			r.Error = err.Error()
+		}
+		results = append(results, r)
 	}
-	return pushed, failed, nil
+	return results, nil
 }

@@ -170,6 +170,50 @@ func TestCreate_PushRejected_RecordsErrorAndRollsBack(t *testing.T) {
 	}
 }
 
+func TestReconcileAll_OnlyActive_WithDetail(t *testing.T) {
+	svc, repo := newTestService(t, &fakePusher{})
+	ctx := context.Background()
+
+	a := &Tenant{Name: "a", Slug: "a", Status: "active", AccountPublicKey: "AAA", AccountJWT: "jwta"}
+	b := &Tenant{Name: "b", Slug: "b", Status: "suspended", AccountPublicKey: "BBB", AccountJWT: "jwtb"}
+	for _, tt := range []*Tenant{a, b} {
+		_ = svc.repo.Create(ctx, tt)
+	}
+
+	results, err := svc.ReconcileAll(ctx)
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result (skip suspended), got %d", len(results))
+	}
+	r := results[0]
+	if r.Name != "a" || r.AccountPublicKey != "AAA" || !r.OK || r.Error != "" {
+		t.Fatalf("unexpected result: %+v", r)
+	}
+	if !repo.tenants[a.ID].ResolverSynced {
+		t.Fatal("active tenant should be synced after reconcile")
+	}
+	if repo.tenants[b.ID].ResolverSynced {
+		t.Fatal("suspended tenant must not be touched")
+	}
+}
+
+func TestReconcileAll_FailureCarriesErrorText(t *testing.T) {
+	pushErr := errors.New("resolver rejected claim push: bad signature")
+	svc, _ := newTestService(t, &fakePusher{err: pushErr})
+	ctx := context.Background()
+	_ = svc.repo.Create(ctx, &Tenant{Name: "a", Slug: "a", Status: "active", AccountPublicKey: "AAA", AccountJWT: "jwta"})
+
+	results, err := svc.ReconcileAll(ctx)
+	if err != nil {
+		t.Fatalf("reconcile list error: %v", err)
+	}
+	if len(results) != 1 || results[0].OK || !strings.Contains(results[0].Error, "bad signature") {
+		t.Fatalf("expected failed detail with reason, got %+v", results)
+	}
+}
+
 func TestActivate_PushFailure_RecordedNotSilent(t *testing.T) {
 	svc, repo := newTestService(t, nil)
 	suspended := &Tenant{Name: "x", Slug: "x", Status: "suspended"}

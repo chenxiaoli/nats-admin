@@ -49,7 +49,11 @@ func (h *TenantsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		MaxConnections: req.MaxConnections, MaxSubscriptions: req.MaxSubscriptions,
 	})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		status := http.StatusBadRequest
+		if errors.Is(err, tenant.ErrPushUnreachable) || errors.Is(err, tenant.ErrPushRejected) {
+			status = http.StatusServiceUnavailable
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	writeJSON(w, createTenantResp{
@@ -138,10 +142,18 @@ func (h *TenantsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *TenantsHandler) Reconcile(w http.ResponseWriter, r *http.Request) {
-	pushed, failed, err := h.svc.ReconcileAll(r.Context())
+	results, err := h.svc.ReconcileAll(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]any{"pushed": pushed, "failed": failed})
+	pushed, failed := 0, 0
+	for _, res := range results {
+		if res.OK {
+			pushed++
+		} else {
+			failed++
+		}
+	}
+	writeJSON(w, map[string]any{"pushed": pushed, "failed": failed, "results": results})
 }
