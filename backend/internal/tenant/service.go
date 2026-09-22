@@ -26,15 +26,45 @@ type CreateRequest struct {
 	MaxSubscriptions int32
 }
 
+// Pusher is the resolver-facing dependency of Service; *Resolver implements it.
+type Pusher interface {
+	Push(ctx context.Context, accountJWT string) error
+	Delete(ctx context.Context, accountPubKey string) error
+}
+
 type Service struct {
-	repo     *Repository
-	resolver *Resolver
+	repo     Repo
+	resolver Pusher
 	op       *operator.Operator
 	master   []byte
 }
 
-func NewService(repo *Repository, res *Resolver, op *operator.Operator, master []byte) *Service {
+func NewService(repo Repo, res Pusher, op *operator.Operator, master []byte) *Service {
 	return &Service{repo: repo, resolver: res, op: op, master: master}
+}
+
+// pushAndRecord pushes an account JWT through the resolver and persists the
+// sync outcome. Every push site must go through it — a tenant must never be
+// usable while its account JWT is absent from the resolver.
+func (s *Service) pushAndRecord(ctx context.Context, id uuid.UUID, jwtStr string) error {
+	if s.resolver == nil {
+		msg := "resolver unavailable: system account connection down"
+		s.recordState(ctx, id, false, &msg)
+		return fmt.Errorf("%w: %s", ErrPushUnreachable, msg)
+	}
+	if err := s.resolver.Push(ctx, jwtStr); err != nil {
+		msg := err.Error()
+		s.recordState(ctx, id, false, &msg)
+		return err
+	}
+	s.recordState(ctx, id, true, nil)
+	return nil
+}
+
+func (s *Service) recordState(ctx context.Context, id uuid.UUID, synced bool, errMsg *string) {
+	if err := s.repo.UpdateResolverState(ctx, id, synced, errMsg); err != nil {
+		log.Printf("warn: persist resolver state for %s: %v", id, err)
+	}
 }
 
 type Created struct {
@@ -100,11 +130,9 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (*Created, erro
 		return nil, fmt.Errorf("save encrypted seed: %w", err)
 	}
 
-	if s.resolver != nil {
-		if err := s.resolver.Push(ctx, operatorJWT); err != nil {
-			_ = s.repo.SoftDelete(ctx, t.ID)
-			return nil, fmt.Errorf("push account jwt: %w", err)
-		}
+	if err := s.pushAndRecord(ctx, t.ID, operatorJWT); err != nil {
+		_ = s.repo.SoftDelete(ctx, t.ID)
+		return nil, fmt.Errorf("push account jwt: %w", err)
 	}
 
 	return &Created{Tenant: t, Seed: string(aseed)}, nil
@@ -143,10 +171,8 @@ func (s *Service) UpdateLimits(ctx context.Context, id uuid.UUID, req CreateRequ
 	if err := s.repo.UpdateJWTAndLimits(ctx, t); err != nil {
 		return nil, err
 	}
-	if s.resolver != nil {
-		if err := s.resolver.Push(ctx, newJWT); err != nil {
-			return nil, fmt.Errorf("push updated jwt (db now stale, manual reconcile required): %w", err)
-		}
+	if err := s.pushAndRecord(ctx, id, newJWT); err != nil {
+		return nil, fmt.Errorf("push updated jwt (db now stale, manual reconcile required): %w", err)
 	}
 	return t, nil
 }
@@ -169,10 +195,8 @@ func (s *Service) Activate(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if s.resolver != nil {
-		if err := s.resolver.Push(ctx, t.AccountJWT); err != nil {
-			return err
-		}
+	if err := s.pushAndRecord(ctx, id, t.AccountJWT); err != nil {
+		return err
 	}
 	return s.repo.SetStatus(ctx, id, "active")
 }
@@ -224,12 +248,10 @@ func (s *Service) UpdateAccountJWT(ctx context.Context, id uuid.UUID, jwtStr str
 	return s.repo.UpdateAccountJWT(ctx, id, jwtStr)
 }
 
-// PushAccountJWT pushes the given JWT string to the NATS resolver.
-func (s *Service) PushAccountJWT(ctx context.Context, _ uuid.UUID, jwtStr string) error {
-	if s.resolver == nil {
-		return ErrPushUnreachable
-	}
-	return s.resolver.Push(ctx, jwtStr)
+// PushAccountJWT pushes the given JWT string to the NATS resolver and
+// records the sync outcome for the tenant.
+func (s *Service) PushAccountJWT(ctx context.Context, id uuid.UUID, jwtStr string) error {
+	return s.pushAndRecord(ctx, id, jwtStr)
 }
 
 // ReconcileAll pushes every active tenant's account JWT to the resolver.
