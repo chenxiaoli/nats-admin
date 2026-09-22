@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useServerStats, useAccountStats, useResolverHealth, useReconcile } from '@/api/monitor';
 import { formatBytes, formatNumber } from '@/lib/utils';
 import { useTenants } from '@/api/tenants';
@@ -8,6 +9,7 @@ export default function DashboardPage() {
   const { data: accounts } = useAccountStats();
   const { data: health } = useResolverHealth();
   const reconcile = useReconcile();
+  const [reconcileResult, setReconcileResult] = useState<{ pushed: number; failed: number } | null>(null);
 
   const activeTenants = tenants?.filter((t) => t.status === 'active').length ?? 0;
 
@@ -27,16 +29,21 @@ export default function DashboardPage() {
           )}
           {health.unsynced?.slice(0, 3).map((u) => (
             <div key={u.tenant_id} className="mt-1">
-              {u.name}：<span className="break-all font-mono text-xs">{u.resolver_error}</span>
+              {u.name}：<span className="break-all font-mono text-xs">{u.resolver_error ?? '未知原因'}</span>
             </div>
           ))}
           <button
-            onClick={() => reconcile.mutate()}
+            onClick={() => reconcile.mutate(undefined, { onSuccess: setReconcileResult })}
             disabled={reconcile.isPending}
             className="mt-2 rounded-md bg-red-600 px-3 py-1.5 text-xs text-white disabled:opacity-50"
           >
             {reconcile.isPending ? '重推中…' : '立即全量重推'}
           </button>
+          {reconcileResult && (
+            <div className="mt-2 font-mono text-xs">
+              推送成功 {reconcileResult.pushed} 个，失败 {reconcileResult.failed} 个
+            </div>
+          )}
         </div>
       )}
 
