@@ -17,7 +17,10 @@ CREATE TABLE tenants (
   max_subscriptions     INT          DEFAULT -1,
   status                VARCHAR(20)  DEFAULT 'active',  -- active | suspended | deleted
   created_at            TIMESTAMPTZ  DEFAULT NOW(),
-  updated_at            TIMESTAMPTZ  DEFAULT NOW()
+  updated_at            TIMESTAMPTZ  DEFAULT NOW(),
+  resolver_synced       BOOLEAN     DEFAULT FALSE,     -- 账号 JWT 是否已进 resolver
+  resolver_error        TEXT,                           -- 最近一次 push 失败原因（成功时清空）
+  synced_at             TIMESTAMPTZ,                    -- 最近一次成功 push 时间
 );
 ```
 
@@ -60,3 +63,4 @@ CREATE INDEX ON user_credentials(tenant_id);
 - 金额/容量用 BIGINT（字节数），-1 表示不限制（与 NATS JWT 语义对齐）
 - `account_jwt` 列随每次 revocation/limits 变更同步更新
 - `encrypted_seed` + `nonce` 永远成对存取，AES-256-GCM 解密
+- resolver_synced 由 pushAndRecord 统一维护；active 且未同步的租户会在后台 banner 与列表徽标中告警

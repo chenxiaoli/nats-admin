@@ -29,7 +29,7 @@ NATS 多租户管理后台：Operator/Account/User 生命周期、JetStream 资�
 2. Account JWT 更新后必须 push 到 NATS resolver，仅更新 DB 无效
 3. User 吊销必须重签 Account JWT（加 revocations map）再 push，不能只删 DB
 4. User .creds 文件只在签发时返回一次，之后不重新拼接
-5. Resolver push 失败必须回滚 DB（或补偿删除），不允许状态漂移
+5. Resolver push 失败必须回滚 DB（或补偿删除），不允许状态漂移；创建租户必须 push 成功才算创建成功，所有 push 走 pushAndRecord 统一记录同步状态
 6. NKey 前缀：Operator seed `SO`，Account seed `SA`，User seed `SU`，搞错 JWT 验证失败
 7. Account JWT 由 Operator 签；User JWT 由 Account 签——顺序不可反
 

@@ -10,7 +10,7 @@ Built on NATS decentralized JWT authentication model (Operator → Account → U
 - **Credential Issuance** — Generate scoped `.creds` files with custom pub/sub subject permissions. Revocation re-signs the Account JWT and pushes to the resolver immediately.
 - **JetStream Admin** — Manage Streams and KV Buckets per tenant with create, list, purge, and delete operations through per-tenant connections.
 - **Real-time Monitoring** — Server stats (connections, messages, bytes, uptime) and per-account connection counts via System Account subscriptions, with WebSocket push to the dashboard.
-- **Resolver Reconciliation** — On startup, all active tenant JWTs are re-pushed to the NATS resolver for self-healing after disk loss or fresh containers.
+- **Resolver Reconciliation** — Every account-JWT push records per-tenant sync state (`resolver_synced` / `resolver_error`). Creates hard-fail when the resolver is unreachable, a supervisor re-dials the system-account connection, and all active tenants are re-pushed idempotently at startup and on a configurable interval (`RECONCILE_INTERVAL`, default 2m). The dashboard surfaces drift with per-tenant and global re-push actions.
 
 ## Architecture
 

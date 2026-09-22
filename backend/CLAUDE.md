@@ -14,7 +14,7 @@ backend/
 │   │   ├── operator.go        Operator NKey 加载、Account JWT 签发
 │   │   └── operator_test.go
 │   ├── tenant/
-│   │   ├── service.go         Account 生命周期业务逻辑
+│   │   ├── service.go         Account 生命周期业务逻辑（pushAndRecord 统一 push + 状态落库）
 │   │   ├── repository.go      sqlc 查询封装
 │   │   └── resolver.go        push/delete Account JWT 到 NATS resolver
 │   ├── credential/
@@ -72,6 +72,9 @@ GET    /api/v1/tenants/:id/jetstream/kv
 POST   /api/v1/tenants/:id/jetstream/kv
 DELETE /api/v1/tenants/:id/jetstream/kv/:bucket
 
+POST   /api/v1/admin/reconcile
+GET    /api/v1/monitor/resolver                    # sys 连接状态 + 未同步租户明细
+
 GET    /api/v1/monitor/server
 GET    /api/v1/monitor/tenants
 GET    /api/v1/monitor/tenants/:id
@@ -82,6 +85,13 @@ WS     /api/v1/ws/monitor
 
 - 浏览器：`/api/v1/auth/login` 拿到 HS256 JWT，作为 `Authorization: Bearer <jwt>`
 - 单一管理员凭据由 env 配置（`ADMIN_USERNAME` / `ADMIN_PASSWORD`），启动时 bcrypt cost=12 预哈希后比对
+
+## Resolver 同步与自愈
+
+- 所有 push 走 `tenant.Service.pushAndRecord`：成功置 `resolver_synced=true`，失败把服务端拒绝原文写入 `resolver_error`
+- 创建租户在 resolver 不可达/push 被拒时硬失败（HTTP 503）并回滚，杜绝「DB 有、resolver 无」的漂移
+- `superviseSysConn`：sys 连接永久断开后重拨并重挂 resolver/monitor
+- `runReconcile`：启动即推 + 每 `RECONCILE_INTERVAL` 全量幂等重推 active 租户
 
 ## 连接池（per-tenant）
 
@@ -126,6 +136,7 @@ SYSTEM_ACCOUNT_SEED=SA...
 MASTER_KEY=<64-char hex, 32 bytes>   # AES-256 key
 JWT_SECRET=<64 chars>
 JWT_EXPIRY=24h
+RECONCILE_INTERVAL=2m               # 周期全量重推 active 租户的间隔
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=changeme
 ```
