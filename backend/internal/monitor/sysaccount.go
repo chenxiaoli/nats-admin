@@ -140,8 +140,21 @@ func (m *Monitor) Start(ctx context.Context) error {
 
 func (m *Monitor) Stop() {
 	for _, s := range m.subs {
-		s.Unsubscribe()
+		_ = s.Unsubscribe()
 	}
+	m.subs = nil
+}
+
+func (m *Monitor) SetConn(nc *nats.Conn) {
+	m.mu.Lock()
+	m.conn = nc
+	m.mu.Unlock()
+}
+
+// Restart resubscribes on the current conn after a supervisor redial.
+func (m *Monitor) Restart(ctx context.Context) error {
+	m.Stop()
+	return m.Start(ctx)
 }
 
 func (m *Monitor) Servers() []ServerStats {
