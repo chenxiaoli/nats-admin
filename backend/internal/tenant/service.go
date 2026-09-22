@@ -221,8 +221,7 @@ func (s *Service) AccountKeyPair(ctx context.Context, id uuid.UUID) (nkeys.KeyPa
 
 // UpdateAccountJWT overwrites the tenants.account_jwt column.
 func (s *Service) UpdateAccountJWT(ctx context.Context, id uuid.UUID, jwtStr string) error {
-	_, err := s.repo.Pool().Exec(ctx, `UPDATE tenants SET account_jwt=$2, updated_at=NOW() WHERE id=$1`, id, jwtStr)
-	return err
+	return s.repo.UpdateAccountJWT(ctx, id, jwtStr)
 }
 
 // PushAccountJWT pushes the given JWT string to the NATS resolver.
