@@ -132,10 +132,11 @@ Two authentication methods, both with full admin access: the admin UI uses
 | Monitor | `GET /monitor/server`, `GET /monitor/tenants`, `GET /monitor/tenants/:accountPubKey`, `GET /monitor/resolver`, `WS /ws/monitor` |
 | Admin | `POST /admin/reconcile` |
 
-**Full reference with request/response schemas and semantics for agent
-callers: [docs/api.md](docs/api.md). Browsable docs (Redoc) at
-`/api/docs`; machine-readable spec (OpenAPI 3.1) at `/api/docs/openapi.yaml`
-(repo copy: [backend/internal/api/openapi.yaml](backend/internal/api/openapi.yaml)).**
+**API documentation: narrative guide (humans and agents) at
+[backend/internal/api/api.md](backend/internal/api/api.md), served at
+`/api/docs/guide` (rendered) and `/api/docs/guide.md` (raw). Redoc spec
+browser at `/api/docs`; machine-readable OpenAPI 3.1 at
+`/api/docs/openapi.yaml`. All unauthenticated.**
 
 ```bash
 curl -H "X-API-Key: $KEY" http://localhost:8080/api/v1/tenants

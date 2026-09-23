@@ -4,10 +4,12 @@ Complete reference for the NATS Admin HTTP API. Written for programmatic
 callers — services and agents — that manage tenants, issue credentials, and
 monitor the NATS cluster.
 
-- **Browsable docs (Redoc)**: `http://<host>:8080/api/docs` — no auth needed
+- **Browsable spec (Redoc)**: `http://<host>:8080/api/docs` — no auth needed
+- **This guide, rendered**: `http://<host>:8080/api/docs/guide`
+- **This guide, raw markdown**: `http://<host>:8080/api/docs/guide.md`
 - **Machine-readable spec (OpenAPI 3.1)**: `http://<host>:8080/api/docs/openapi.yaml`
-  (repo copy: [`backend/internal/api/openapi.yaml`](../backend/internal/api/openapi.yaml),
-  embedded into the binary — one source)
+  (repo copy: [`backend/internal/api/openapi.yaml`](openapi.yaml), embedded
+  into the binary — one source)
 
 - **Base URL**: `http://<host>:8080/api/v1`
 - **Content type**: JSON for requests and responses, except credential
