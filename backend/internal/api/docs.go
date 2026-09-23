@@ -21,12 +21,12 @@ const redocPage = `<!DOCTYPE html>
   <title>NATS Admin API</title>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <script src="https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js"></script>
   <style>body{margin:0}.topbar{font-family:sans-serif;padding:10px 16px;background:#1a1a2e;color:#eee;font-size:14px}.topbar a{color:#7fb4ff}</style>
 </head>
 <body>
 <div class="topbar">Narrative guide with semantics &amp; examples: <a href="/api/docs/guide">/api/docs/guide</a> &middot; Raw spec: <a href="/api/docs/openapi.yaml">/api/docs/openapi.yaml</a></div>
 <redoc spec-url="/api/docs/openapi.yaml"></redoc>
+<script src="https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js"></script>
 </body>
 </html>
 `

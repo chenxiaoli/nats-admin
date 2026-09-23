@@ -96,3 +96,27 @@ func TestDocsHTMLShells(t *testing.T) {
 		}
 	}
 }
+
+// redoc.standalone.js auto-inits <redoc> tags synchronously at evaluation
+// time (querySelector, no DOMContentLoaded wait): the script tag must come
+// AFTER the element, or the page renders blank below the header.
+func TestDocsRedocScriptAfterElement(t *testing.T) {
+	srv := newDocsServer()
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/api/docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	el := strings.Index(string(body), `<redoc spec-url=`)
+	js := strings.Index(string(body), `redoc.standalone.js`)
+	if el == -1 || js == -1 {
+		t.Fatalf("page must contain <redoc> element and redoc.standalone.js script, got indexes el=%d js=%d", el, js)
+	}
+	if js < el {
+		t.Errorf("redoc script (index %d) loads before <redoc> element (index %d): bundle exits silently, page renders blank — script must come after the element", js, el)
+	}
+}
