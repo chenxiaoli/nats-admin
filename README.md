@@ -118,75 +118,29 @@ Frontend dev server runs on `:5173` with API proxy to `:8080`. Login with the us
 
 ## API Reference
 
-### Auth
+Two authentication methods, both with full admin access: the admin UI uses
+`Authorization: Bearer <jwt>` from `POST /auth/login`; machine callers
+(services/agents) use a static `X-API-Key` header configured via `API_KEYS`
+(see [Environment Variables](#environment-variables)). Error bodies are plain text.
 
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/v1/auth/login` | Admin login `{username, password}` → JWT |
-| POST | `/api/v1/auth/refresh` | Refresh JWT (re-validates credentials) |
+| Group | Endpoints |
+|---|---|
+| Auth | `POST /auth/login`, `POST /auth/refresh` |
+| Tenants | `GET/POST /tenants`, `GET/PUT/DELETE /tenants/:id`, `POST /tenants/:id/suspend`, `POST /tenants/:id/activate` |
+| Credentials | `GET/POST /tenants/:id/credentials`, `DELETE /tenants/:id/credentials/:cid` |
+| JetStream | `GET/POST /tenants/:id/jetstream/streams`, `DELETE .../streams/:name`, `POST .../streams/:name/purge`, `GET/POST .../streams/:name/consumers`, `GET/DELETE .../consumers/:consumer`, `GET/POST /tenants/:id/jetstream/kv`, `DELETE .../kv/:bucket` |
+| Monitor | `GET /monitor/server`, `GET /monitor/tenants`, `GET /monitor/tenants/:accountPubKey`, `GET /monitor/resolver`, `WS /ws/monitor` |
+| Admin | `POST /admin/reconcile` |
 
-Two authentication methods, both with full admin access:
-
-- **Browser/admin UI**: `Authorization: Bearer <jwt>` from `/auth/login`
-- **Machine callers (services/agents)**: `X-API-Key: <key>` — static keys configured
-  in `API_KEYS` (`name:key` comma-separated env var, e.g.
-  `API_KEYS=billing-svc:9f2c...,agent-runner:3a71...`). Generate with
-  `openssl rand -hex 32`. Empty `API_KEYS` disables this path.
+**Full reference with request/response schemas and semantics for agent
+callers: [docs/api.md](docs/api.md). Browsable docs (Redoc) at
+`/api/docs`; machine-readable spec (OpenAPI 3.1) at `/api/docs/openapi.yaml`
+(repo copy: [backend/internal/api/openapi.yaml](backend/internal/api/openapi.yaml)).**
 
 ```bash
 curl -H "X-API-Key: $KEY" http://localhost:8080/api/v1/tenants
 ```
 
-### Tenants
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/tenants` | List all tenants |
-| POST | `/api/v1/tenants` | Create tenant (generates NKey → signs JWT → pushes to resolver → saves to DB) |
-| GET | `/api/v1/tenants/:id` | Get tenant details |
-| PUT | `/api/v1/tenants/:id` | Update limits (re-signs Account JWT → pushes to resolver) |
-| DELETE | `/api/v1/tenants/:id` | Soft-delete tenant (removes from resolver) |
-| POST | `/api/v1/tenants/:id/suspend` | Suspend tenant (removes Account JWT from resolver) |
-| POST | `/api/v1/tenants/:id/activate` | Reactivate tenant (re-pushes Account JWT) |
-
-### Credentials
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/tenants/:id/credentials` | List credentials for tenant |
-| POST | `/api/v1/tenants/:id/credentials` | Issue credential (returns `.creds` file, one-time) |
-| DELETE | `/api/v1/tenants/:id/credentials/:cid` | Revoke credential (re-signs Account JWT with revocation) |
-
-### JetStream
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/tenants/:id/jetstream/streams` | List streams |
-| POST | `/api/v1/tenants/:id/jetstream/streams` | Create stream |
-| DELETE | `/api/v1/tenants/:id/jetstream/streams/:name` | Delete stream |
-| POST | `/api/v1/tenants/:id/jetstream/streams/:name/purge` | Purge stream messages |
-| GET | `/api/v1/tenants/:id/jetstream/streams/:name/consumers` | List consumers on a stream |
-| POST | `/api/v1/tenants/:id/jetstream/streams/:name/consumers` | Create consumer |
-| GET | `/api/v1/tenants/:id/jetstream/streams/:name/consumers/:consumer` | Get consumer detail |
-| DELETE | `/api/v1/tenants/:id/jetstream/streams/:name/consumers/:consumer` | Delete consumer |
-| GET | `/api/v1/tenants/:id/jetstream/kv` | List KV buckets |
-| POST | `/api/v1/tenants/:id/jetstream/kv` | Create KV bucket |
-| DELETE | `/api/v1/tenants/:id/jetstream/kv/:bucket` | Delete KV bucket |
-
-### Admin
-
-| Method | Path | Description |
-|--------|------|-------------|
-| POST | `/api/v1/admin/reconcile` | Re-push all active tenant JWTs to the resolver |
-
-### Monitoring
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/monitor/server` | Server stats snapshot |
-| GET | `/api/v1/monitor/tenants` | All account stats |
-| GET | `/api/v1/monitor/tenants/:id` | Single account stats |
-| WS | `/api/v1/ws/monitor` | Real-time stats push (WebSocket) |
 
 ## Deployment
 

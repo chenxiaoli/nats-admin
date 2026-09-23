@@ -1,0 +1,6 @@
+# Redocly lint config for the NATS Admin API spec
+# (backend/internal/api/openapi.yaml, served at /api/docs/openapi.yaml).
+rules:
+  # The WebSocket endpoint (/ws/monitor) legitimately responds with 101
+  # Upgrade and nothing else; every other operation has 2XX responses.
+  operation-2xx-response: off

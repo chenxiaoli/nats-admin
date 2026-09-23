@@ -1,0 +1,1064 @@
+openapi: 3.1.0
+info:
+  title: NATS Admin API
+  version: 1.0.0
+  license:
+    name: MIT
+  description: |
+    Multi-tenant NATS management API. Manages the Operator → Account → User
+    JWT trust chain: tenant (Account) lifecycle, per-tenant JetStream
+    resources, user credential issuance/revocation, and monitoring.
+
+    Two authentication methods, both granting identical full-admin access:
+
+    * `X-API-Key` header — static keys for machine callers (services/agents),
+      configured server-side via the `API_KEYS` env var.
+    * `Authorization: Bearer <jwt>` — admin session JWT from `POST /auth/login`.
+
+    All error responses are **plain text** (`text/plain; charset=utf-8`), not
+    JSON. Success responses are JSON unless noted otherwise (credential
+    issuance returns `text/plain`).
+
+externalDocs:
+  description: Narrative API reference with semantics and examples
+  url: https://github.com/chenxiaoli/nats-admin/blob/main/docs/api.md
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local dev / default deployment
+
+security:
+  - bearerAuth: []
+  - apiKeyAuth: []
+
+tags:
+  - name: Auth
+    description: Admin session JWT issuance.
+  - name: Tenants
+    description: Tenant (NATS Account) lifecycle and limits.
+  - name: Credentials
+    description: Per-tenant user credential issuance and revocation.
+  - name: JetStream
+    description: Per-tenant streams, consumers, and KV buckets.
+  - name: Monitor
+    description: Read-only server/account stats and resolver health.
+  - name: Admin
+    description: Operational actions (resolver reconcile).
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Admin login (also used as refresh)
+      operationId: login
+      description: |
+        Validates username/password against the env-configured single admin
+        and returns an HS256 JWT. `POST /auth/refresh` is the same handler:
+        it re-validates the credentials and returns a fresh token — the
+        bearer token itself is never enough to refresh.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              login:
+                value: { username: admin, password: changeme }
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              examples:
+                login:
+                  value:
+                    token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhZG1pbiIsInJvbGUiOiJzdXBlciIsImV4cCI6MTc2MjQzNzYwMH0.4Ad9XxYqLZ8wMoQ7fC9bF2sJ3H1kV5N0pT8uB6cE2mI
+                    expires_at: '2026-09-23T20:40:00Z'
+                    admin_id: admin
+                    role: super
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: "Wrong username or password. Body: `invalid credentials`"
+          content:
+            text/plain:
+              schema: { type: string }
+              example: invalid credentials
+
+  /tenants:
+    get:
+      tags: [Tenants]
+      summary: List tenants
+      operationId: listTenants
+      description: |
+        All non-deleted tenants, newest first. No pagination.
+        NOTE: with zero tenants the response body is `null`, not `[]`.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Tenant array (or `null` when empty)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: 'null'
+                  - type: array
+                    items: { $ref: '#/components/schemas/Tenant' }
+        '500':
+          $ref: '#/components/responses/Internal'
+    post:
+      tags: [Tenants]
+      summary: Create tenant
+      operationId: createTenant
+      description: |
+        Generates an Account NKey, signs an Account JWT (Operator key), pushes
+        it to the NATS resolver, then commits. **Hard-fails with 503 and full
+        rollback when the resolver is unreachable or rejects the push** — a
+        tenant is never left existing in the DB but missing from the resolver.
+
+        `account_seed` is returned **only on this response** and never again;
+        persist it securely or rely on the server-stored encrypted copy for
+        credential issuance.
+
+        Not idempotent: a retry after a network timeout may create a second
+        tenant (name/slug uniqueness will 400 on exact duplicates).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantLimitsRequest'
+            examples:
+              create:
+                value:
+                  name: Acme Corp
+                  slug: acme
+                  js_max_memory_storage: 1073741824
+                  js_max_disk_storage: 107374182400
+                  js_max_streams: 100
+                  js_max_consumers: 1000
+                  max_connections: 500
+                  max_subscriptions: 2000
+      responses:
+        '200':
+          description: Created tenant with one-time account seed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateTenantResponse'
+              examples:
+                create:
+                  value:
+                    id: 9a3a060e-2691-4b17-b52f-737864551342
+                    name: Acme Corp
+                    slug: acme
+                    account_public_key: ACY4KVW4KLGXKW72RLUSTVNKRTXWAONC663BNC2XTLDIHUECZK5C7PFE
+                    account_seed: SAANFWSTPHF2RKAN2MHMN7ZNQVNKG6STVEMQKMLQHRDVQZJ5WVJZ6TTWYY
+                    account_jwt: eyJ0eXAiOiJKV1QiLCJhbGciOiJlZDI1NTE5LW5rZXkifQ...
+        '400':
+          description: |
+            Malformed JSON, invalid slug (must match
+            `^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$`), or duplicate name/slug.
+            Body is the error text.
+          content:
+            text/plain:
+              schema: { type: string }
+              example: 'invalid slug: "Acme!"'
+        '503':
+          description: |
+            Resolver unreachable or rejected the push; the tenant was rolled
+            back and does not exist. Safe to retry.
+          content:
+            text/plain:
+              schema: { type: string }
+              example: 'push account jwt: resolver unreachable: no system account connection'
+
+  /tenants/{id}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      tags: [Tenants]
+      summary: Get tenant
+      operationId: getTenant
+      responses:
+        '200':
+          description: Tenant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Tenant' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: "Body: `not found`"
+          content:
+            text/plain:
+              schema: { type: string }
+              example: not found
+        '500':
+          $ref: '#/components/responses/Internal'
+    put:
+      tags: [Tenants]
+      summary: Update tenant limits
+      operationId: updateTenantLimits
+      description: |
+        Applies the eight limit fields (name/slug are ignored). Re-signs the
+        Account JWT and re-pushes it. The DB write happens first: if the push
+        fails the limits stay applied, `resolver_synced` flips to false with
+        `resolver_error` set, and the background reconcile loop (default every
+        2m) re-pushes automatically — the response is still an error (500),
+        but the update is not lost.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantLimitsRequest'
+      responses:
+        '200':
+          description: Updated tenant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Tenant' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/Internal'
+    delete:
+      tags: [Tenants]
+      summary: Delete tenant (soft)
+      operationId: deleteTenant
+      description: |
+        Removes the Account JWT from the resolver (all client connections are
+        dropped by NATS immediately) and marks the tenant `deleted` in the DB.
+        The row and its encrypted account seed are retained.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '204': { description: Deleted }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/suspend:
+    post:
+      tags: [Tenants]
+      summary: Suspend tenant
+      operationId: suspendTenant
+      description: |
+        Removes the Account JWT from the resolver — NATS disconnects the
+        tenant's clients and rejects new ones. Status becomes `suspended`.
+        Reversible via `/activate`.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '204': { description: Suspended }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/activate:
+    post:
+      tags: [Tenants]
+      summary: Activate tenant
+      operationId: activateTenant
+      description: Re-pushes the stored Account JWT and sets status `active`.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '204': { description: Activated }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/credentials:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      tags: [Credentials]
+      summary: List credentials
+      operationId: listCredentials
+      description: All user credentials of the tenant (including revoked).
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Credential array (empty array when none)
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Credential' }
+        '500': { $ref: '#/components/responses/Internal' }
+    post:
+      tags: [Credentials]
+      summary: Issue user credential (one-time)
+      operationId: issueCredential
+      description: |
+        Creates a User NKey, signs a User JWT with the tenant's Account key,
+        and returns a NATS `.creds` file as `text/plain`. **The seed is shown
+        only in this response and never again** — deliver it to the user
+        immediately. The new credential's id is in the `X-Credential-Id`
+        response header. Only `name` is required; omit both allow-lists for
+        unrestricted subjects within the account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueCredentialRequest' }
+            examples:
+              restricted:
+                value:
+                  name: acme-producer
+                  pub_allow: ['acme.orders.>', 'acme.events.>']
+                  sub_allow: ['acme.events.>']
+      responses:
+        '200':
+          description: NATS .creds file (text/plain)
+          headers:
+            X-Credential-Id:
+              description: UUID of the created credential (for later revocation)
+              schema: { type: string, format: uuid }
+          content:
+            text/plain:
+              schema: { type: string }
+              example: |
+                -----BEGIN NATS USER JWT-----
+                eyJ0eXAiOiJKV1QiLCJhbGciOiJlZDI1NTE5LW5rZXkifQ...
+                ------END NATS USER JWT------
+
+                -----BEGIN USER NKEY SEED-----
+                SUAKYRHVIOREJVOA3L3FBC57XPPXW7PWTT5AMNJ4WZNSZI2PME7TDQZYPM
+                ------END USER NKEY SEED------
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/credentials/{cid}:
+    delete:
+      tags: [Credentials]
+      summary: Revoke credential
+      operationId: revokeCredential
+      description: |
+        Adds the user's public key to the Account JWT revocation list,
+        re-signs the Account JWT, and pushes it. NATS disconnects the revoked
+        user immediately. The credential row stays (with `revoked_at` set).
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: cid
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Revoked }
+        '404':
+          description: "Body: `not found`"
+          content:
+            text/plain:
+              schema: { type: string }
+              example: not found
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/jetstream/streams:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      tags: [JetStream]
+      summary: List streams
+      operationId: listStreams
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Streams of this tenant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [streams]
+                properties:
+                  streams:
+                    type: array
+                    items: { $ref: '#/components/schemas/StreamInfo' }
+        '500': { $ref: '#/components/responses/Internal' }
+    post:
+      tags: [JetStream]
+      summary: Create stream
+      operationId: createStream
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateStreamRequest' }
+            examples:
+              create:
+                value:
+                  name: ORDERS
+                  subjects: ['acme.orders.>']
+                  max_bytes: 10485760
+                  replicas: 1
+      responses:
+        '200':
+          description: Created stream
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StreamInfo' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/jetstream/streams/{name}:
+    delete:
+      tags: [JetStream]
+      summary: Delete stream
+      operationId: deleteStream
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '204': { description: Deleted }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/jetstream/streams/{name}/purge:
+    post:
+      tags: [JetStream]
+      summary: Purge stream messages
+      operationId: purgeStream
+      description: Deletes all messages; stream config and consumer state are kept.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '204': { description: Purged }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/jetstream/streams/{name}/consumers:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+        # NOTE: below the path-level parameter list continues
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [JetStream]
+      summary: List consumers on a stream
+      operationId: listConsumers
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Consumers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [consumers]
+                properties:
+                  consumers:
+                    type: array
+                    items: { $ref: '#/components/schemas/ConsumerInfo' }
+        '500': { $ref: '#/components/responses/Internal' }
+    post:
+      tags: [JetStream]
+      summary: Create consumer
+      operationId: createConsumer
+      description: '`durable` is required. `ack_policy` defaults to `explicit`.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateConsumerRequest' }
+            examples:
+              create:
+                value:
+                  durable: orders-processor
+                  filter_subject: acme.orders.>
+                  ack_policy: explicit
+                  max_deliver: 5
+                  max_ack_pending: 1000
+      responses:
+        '200':
+          description: Created consumer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsumerInfo' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/jetstream/streams/{name}/consumers/{consumer}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+      - name: consumer
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [JetStream]
+      summary: Get consumer
+      operationId: getConsumer
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Consumer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConsumerInfo' }
+        '500': { $ref: '#/components/responses/Internal' }
+    delete:
+      tags: [JetStream]
+      summary: Delete consumer
+      operationId: deleteConsumer
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '204': { description: Deleted }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/jetstream/kv:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      tags: [JetStream]
+      summary: List KV buckets
+      operationId: listKVBuckets
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Buckets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [buckets]
+                properties:
+                  buckets:
+                    type: array
+                    items: { $ref: '#/components/schemas/KVBucketInfo' }
+        '500': { $ref: '#/components/responses/Internal' }
+    post:
+      tags: [JetStream]
+      summary: Create KV bucket
+      operationId: createKVBucket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateKVRequest' }
+      responses:
+        '200':
+          description: Created bucket
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KVBucketInfo' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /tenants/{id}/jetstream/kv/{bucket}:
+    delete:
+      tags: [JetStream]
+      summary: Delete KV bucket
+      operationId: deleteKVBucket
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: bucket
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '204': { description: Deleted }
+        '500': { $ref: '#/components/responses/Internal' }
+
+  /monitor/server:
+    get:
+      tags: [Monitor]
+      summary: NATS server stats
+      operationId: getServerStats
+      description: |
+        Cached snapshot per server (per-boot ID). Populated by
+        `$SYS.SERVER.*.STATSZ` pushes and a 30s sweep that also evicts
+        servers that restarted under a new ID. `uptime` is a Go duration
+        string (e.g. `16m5s`).
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Servers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [servers]
+                properties:
+                  servers:
+                    type: array
+                    items: { $ref: '#/components/schemas/ServerStats' }
+              examples:
+                servers:
+                  value:
+                    servers:
+                      - name: nats-admin-dev
+                        id: NAV5BOB4UQ6AFV5G2DRHW7Q5HJKN6V6UPGFGOL63MKHPB26NUCMZ4BQC
+                        connections: 1
+                        subscriptions: 68
+                        in_msgs: 1
+                        out_msgs: 7
+                        in_bytes: 0
+                        out_bytes: 4901
+                        uptime: 35s
+
+  /monitor/tenants:
+    get:
+      tags: [Monitor]
+      summary: Per-account connection stats (cache)
+      operationId: listAccountStats
+      description: |
+        Accounts observed via `$SYS.SERVER.ACCOUNT.*.CONNS` events. Accounts
+        with no active connections may be absent.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accounts]
+                properties:
+                  accounts:
+                    type: array
+                    items: { $ref: '#/components/schemas/AccountStats' }
+
+  /monitor/tenants/{id}:
+    get:
+      tags: [Monitor]
+      summary: Query one account's current stats
+      operationId: getAccountStats
+      description: |
+        **`{id}` is the ACCOUNT PUBLIC KEY, not the tenant UUID** (distinct
+        from every other `{id}` in this API). Sends
+        `$SYS.REQ.ACCOUNT.<pubkey>.STATZ` on demand. `stats` is `null` when
+        the account is unknown to the server (e.g. no connections ever seen).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Account public key (`A` prefix, 56 chars)
+          schema: { type: string }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Account stats or null
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stats]
+                properties:
+                  stats:
+                    oneOf:
+                      - type: 'null'
+                      - $ref: '#/components/schemas/AccountStats'
+
+  /monitor/resolver:
+    get:
+      tags: [Monitor]
+      summary: Resolver sync health
+      operationId: getResolverHealth
+      description: |
+        System-account connection state plus every **active** tenant not
+        currently synced to the resolver. During a NATS outage this endpoint
+        conservatively reports all active tenants as unsynced (drift alarms
+        are preferred over masked drift); they re-sync automatically once
+        NATS returns. `unsynced` is `null` (not `[]`) when empty.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Resolver health
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolverHealth'
+              examples:
+                healthy:
+                  value:
+                    sys_conn: { up: true, since: '2026-09-22T20:33:46Z' }
+                    last_reconcile_at: '2026-09-22T20:44:12Z'
+                    unsynced_count: 0
+                    unsynced: null
+                drifting:
+                  value:
+                    sys_conn:
+                      up: false
+                      last_error: 'resolver push: nats: no responders'
+                      since: '2026-09-22T20:40:02Z'
+                    last_reconcile_at: '2026-09-22T20:44:12Z'
+                    unsynced_count: 1
+                    unsynced:
+                      - tenant_id: 9a3a060e-2691-4b17-b52f-737864551342
+                        name: Acme Corp
+                        account_public_key: ACY4KVW4KLGXKW72RLUSTVNKRTXWAONC663BNC2XTLDIHUECZK5C7PFE
+                        resolver_error: 'resolver unreachable: no system account connection'
+                        updated_at: '2026-09-22T20:44:12Z'
+
+  /ws/monitor:
+    get:
+      tags: [Monitor]
+      summary: Monitor WebSocket stream
+      operationId: monitorStream
+      description: |
+        Upgrade to WebSocket. Auth headers (`X-API-Key` or
+        `Authorization`) must be present on the upgrade request — browser
+        WebSocket clients cannot set headers, so this endpoint is practical
+        only for non-browser callers. On connect and every 5s the server
+        pushes one text message: `{"servers": ServerStats[], "accounts":
+        AccountStats[]}` (same schemas as /monitor/server and
+        /monitor/tenants). Client-sent frames are ignored.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '101':
+          description: WebSocket upgrade
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [servers, accounts]
+                properties:
+                  servers:
+                    type: array
+                    items: { $ref: '#/components/schemas/ServerStats' }
+                  accounts:
+                    type: array
+                    items: { $ref: '#/components/schemas/AccountStats' }
+
+  /admin/reconcile:
+    post:
+      tags: [Admin]
+      summary: Re-push all active tenants to the resolver
+      operationId: reconcileTenants
+      description: |
+        Idempotent full reconcile: re-pushes every active tenant's Account
+        JWT (`$SYS.REQ.CLAIMS.UPDATE` overwrites) and persists per-tenant
+        sync state. Also runs automatically at startup and every
+        `RECONCILE_INTERVAL` (default 2m). `results` is `null` when there are
+        no active tenants.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '200':
+          description: Reconcile report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pushed, failed, results]
+                properties:
+                  pushed: { type: integer }
+                  failed: { type: integer }
+                  results:
+                    oneOf:
+                      - type: 'null'
+                      - type: array
+                        items: { $ref: '#/components/schemas/ReconcileResult' }
+        '500': { $ref: '#/components/responses/Internal' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Admin session JWT from POST /auth/login.
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        Static key for machine callers, configured via the server's API_KEYS
+        env var (`name:key` comma-separated). Takes precedence over the
+        Authorization header when both are present.
+
+  parameters:
+    TenantId:
+      name: id
+      in: path
+      required: true
+      description: Tenant UUID
+      schema: { type: string, format: uuid }
+
+  responses:
+    Unauthorized:
+      description: "Body: `unauthorized`"
+      content:
+        text/plain:
+          schema: { type: string }
+          example: unauthorized
+    BadRequest:
+      description: Malformed JSON or bad parameter. Body is the error text.
+      content:
+        text/plain:
+          schema: { type: string }
+          example: bad request
+    Internal:
+      description: Free-form error text (DB, NATS, or push failures).
+      content:
+        text/plain:
+          schema: { type: string }
+
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string }
+
+    LoginResponse:
+      type: object
+      required: [token, expires_at, admin_id, role]
+      properties:
+        token: { type: string, description: "HS256 JWT; send as `Authorization: Bearer <token>`" }
+        expires_at: { type: string, format: date-time }
+        admin_id: { type: string, example: admin }
+        role: { type: string, example: super }
+
+    TenantLimitsRequest:
+      type: object
+      required: [name, slug]
+      description: '`-1` means unlimited (NATS JWT semantics) for any limit field.'
+      properties:
+        name: { type: string, maxLength: 100 }
+        slug:
+          type: string
+          description: 'Regex: ^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$'
+        js_max_memory_storage: { type: integer, format: int64, description: Bytes }
+        js_max_disk_storage: { type: integer, format: int64, description: Bytes }
+        js_max_streams: { type: integer, format: int32 }
+        js_max_consumers: { type: integer, format: int32 }
+        max_connections: { type: integer, format: int32 }
+        max_subscriptions: { type: integer, format: int32 }
+
+    CreateTenantResponse:
+      type: object
+      required: [id, name, slug, account_public_key, account_jwt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        account_public_key: { type: string, description: "`A`-prefixed, 56 chars" }
+        account_seed:
+          type: string
+          description: Account NKey seed (`SA` prefix). ONE-TIME — never returned again.
+        account_jwt: { type: string }
+
+    Tenant:
+      type: object
+      required:
+        - id
+        - name
+        - slug
+        - account_public_key
+        - account_jwt
+        - js_max_memory_storage
+        - js_max_disk_storage
+        - js_max_streams
+        - js_max_consumers
+        - max_connections
+        - max_subscriptions
+        - status
+        - created_at
+        - updated_at
+        - resolver_synced
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        account_public_key: { type: string }
+        account_jwt: { type: string }
+        js_max_memory_storage: { type: integer, format: int64 }
+        js_max_disk_storage: { type: integer, format: int64 }
+        js_max_streams: { type: integer, format: int32 }
+        js_max_consumers: { type: integer, format: int32 }
+        max_connections: { type: integer, format: int32 }
+        max_subscriptions: { type: integer, format: int32 }
+        status: { type: string, enum: [active, suspended, deleted] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        resolver_synced:
+          type: boolean
+          description: True when the account JWT is confirmed in the resolver.
+        resolver_error:
+          type: [string, 'null']
+          description: Last push failure reason; cleared on success.
+        synced_at:
+          type: [string, 'null']
+          format: date-time
+          description: Last successful push time.
+
+    Credential:
+      type: object
+      required: [id, name, user_public_key, pub_allow, sub_allow, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        user_public_key: { type: string, description: "`U`-prefixed" }
+        pub_allow: { type: array, items: { type: string } }
+        sub_allow: { type: array, items: { type: string } }
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+        created_at: { type: string, format: date-time }
+
+    IssueCredentialRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 100 }
+        pub_allow:
+          type: array
+          items: { type: string }
+          description: Publish subject whitelist; omit/empty for unrestricted.
+        sub_allow:
+          type: array
+          items: { type: string }
+          description: Subscribe subject whitelist; omit/empty for unrestricted.
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+
+    StreamInfo:
+      type: object
+      required: [name, subjects, messages, bytes]
+      properties:
+        name: { type: string }
+        subjects: { type: array, items: { type: string } }
+        messages: { type: integer, format: int64 }
+        bytes: { type: integer, format: int64 }
+
+    CreateStreamRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        subjects: { type: array, items: { type: string } }
+        max_bytes: { type: integer, format: int64 }
+        max_msgs: { type: integer, format: int64 }
+        replicas: { type: integer, default: 1 }
+
+    ConsumerInfo:
+      type: object
+      required: [name, stream, num_pending, num_ack_pending, num_redelivered, delivered_stream_seq, ack_floor_stream_seq, created]
+      properties:
+        name: { type: string }
+        stream: { type: string }
+        num_pending: { type: integer, format: int64 }
+        num_ack_pending: { type: integer }
+        num_redelivered: { type: integer }
+        delivered_stream_seq: { type: integer, format: int64 }
+        ack_floor_stream_seq: { type: integer, format: int64 }
+        created: { type: string, description: RFC3339 }
+
+    CreateConsumerRequest:
+      type: object
+      required: [durable]
+      properties:
+        durable: { type: string }
+        filter_subject: { type: string }
+        ack_policy: { type: string, enum: [none, all, explicit], default: explicit }
+        max_deliver: { type: integer }
+        max_ack_pending: { type: integer }
+
+    KVBucketInfo:
+      type: object
+      required: [bucket, values, history]
+      properties:
+        bucket: { type: string }
+        values: { type: integer, format: int64 }
+        history: { type: integer, format: int64 }
+
+    CreateKVRequest:
+      type: object
+      required: [bucket]
+      properties:
+        bucket: { type: string }
+        history: { type: integer }
+        max_bytes: { type: integer, format: int64 }
+
+    ServerStats:
+      type: object
+      required: [name, id, connections, subscriptions, in_msgs, out_msgs, in_bytes, out_bytes, uptime]
+      properties:
+        name: { type: string }
+        id:
+          type: string
+          description: Per-boot server ID — changes on every server restart.
+        connections: { type: integer }
+        subscriptions: { type: integer }
+        in_msgs: { type: integer, format: int64 }
+        out_msgs: { type: integer, format: int64 }
+        in_bytes: { type: integer, format: int64 }
+        out_bytes: { type: integer, format: int64 }
+        uptime: { type: string, description: "Go duration string, e.g. `16m5s`" }
+
+    AccountStats:
+      type: object
+      required: [account_id, connections, total_conns, in_msgs, out_msgs, in_bytes, out_bytes]
+      properties:
+        account_id: { type: string, description: Account public key }
+        connections: { type: integer }
+        total_conns: { type: integer }
+        in_msgs: { type: integer, format: int64 }
+        out_msgs: { type: integer, format: int64 }
+        in_bytes: { type: integer, format: int64 }
+        out_bytes: { type: integer, format: int64 }
+
+    ReconcileResult:
+      type: object
+      required: [tenant_id, name, account_public_key, ok]
+      properties:
+        tenant_id: { type: string, format: uuid }
+        name: { type: string }
+        account_public_key: { type: string }
+        ok: { type: boolean }
+        error: { type: string }
+
+    ResolverStatus:
+      type: object
+      required: [up, since]
+      properties:
+        up:
+          type: boolean
+          description: System-account connection to NATS is established.
+        last_error: { type: string }
+        since: { type: string, format: date-time }
+        last_reconcile_at: { type: string, format: date-time }
+
+    ResolverHealth:
+      type: object
+      required: [sys_conn, last_reconcile_at, unsynced_count, unsynced]
+      properties:
+        sys_conn: { $ref: '#/components/schemas/ResolverStatus' }
+        last_reconcile_at: { type: string, format: date-time }
+        unsynced_count: { type: integer }
+        unsynced:
+          oneOf:
+            - type: 'null'
+            - type: array
+              items:
+                type: object
+                required: [tenant_id, name, account_public_key, updated_at]
+                properties:
+                  tenant_id: { type: string, format: uuid }
+                  name: { type: string }
+                  account_public_key: { type: string }
+                  resolver_error: { type: string }
+                  updated_at: { type: string, format: date-time }

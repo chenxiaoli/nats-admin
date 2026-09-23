@@ -30,6 +30,7 @@ func NewRouter(d Deps) *chi.Mux {
 		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-API-Key"},
 		AllowCredentials: false,
 	}))
+	docsRoutes(r)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Post("/auth/login", d.Auth.Login)
