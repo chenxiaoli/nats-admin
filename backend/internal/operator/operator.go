@@ -48,6 +48,23 @@ func (o *Operator) SignAccountClaims(claims *jwt.AccountClaims) (string, error) 
 	return claims.Encode(kp)
 }
 
+// SignDeleteRequest builds the operator-signed JWT that NATS requires on
+// $SYS.REQ.CLAIMS.DELETE. The server only accepts a self-signed generic
+// claim carrying an "accounts" list — a bare account public key is
+// rejected as a malformed request.
+func (o *Operator) SignDeleteRequest(accountPubKeys ...string) (string, error) {
+	o.mu.RLock()
+	kp, pub := o.kp, o.pub
+	o.mu.RUnlock()
+
+	claims := jwt.NewGenericClaims(pub)
+	if claims == nil {
+		return "", errors.New("operator public key is empty")
+	}
+	claims.Data["accounts"] = accountPubKeys
+	return claims.Encode(kp)
+}
+
 func NewAccountClaims(pubKey, name string) *jwt.AccountClaims {
 	now := time.Now().UTC()
 	c := jwt.NewAccountClaims(pubKey)

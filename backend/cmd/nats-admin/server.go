@@ -60,7 +60,7 @@ func runServer() error {
 		log.Printf("warn: system account connection failed: %v (supervisor will retry)", err)
 		sysConn = nil
 	}
-	res := tenant.NewResolver(sysConn)
+	res := tenant.NewResolver(sysConn, op)
 	if sysConn != nil {
 		if err := pushSystemAccountJWT(ctx, cfg, op, res); err != nil {
 			log.Printf("warn: push system account jwt to cluster: %v", err)

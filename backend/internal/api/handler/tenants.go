@@ -117,7 +117,7 @@ func (h *TenantsHandler) Update(w http.ResponseWriter, r *http.Request) {
 func (h *TenantsHandler) Suspend(w http.ResponseWriter, r *http.Request) {
 	id, _ := uuid.Parse(chi.URLParam(r, "id"))
 	if err := h.svc.Suspend(r.Context(), id); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), resolverStatus(err))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -135,10 +135,19 @@ func (h *TenantsHandler) Activate(w http.ResponseWriter, r *http.Request) {
 func (h *TenantsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id, _ := uuid.Parse(chi.URLParam(r, "id"))
 	if err := h.svc.Delete(r.Context(), id); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), resolverStatus(err))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// resolverStatus maps a resolver failure to 503 so callers can tell "the
+// resolver refused or is unreachable" apart from a server-side bug.
+func resolverStatus(err error) int {
+	if errors.Is(err, tenant.ErrPushUnreachable) || errors.Is(err, tenant.ErrPushRejected) {
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusInternalServerError
 }
 
 func (h *TenantsHandler) Reconcile(w http.ResponseWriter, r *http.Request) {

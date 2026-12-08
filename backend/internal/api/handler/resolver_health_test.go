@@ -27,7 +27,7 @@ func TestResolverHealth_UnsyncedActiveOnly(t *testing.T) {
 	repo.tenants[created.Tenant.ID].ResolverSynced = false
 	repo.tenants[created.Tenant.ID].ResolverError = &msg
 
-	h := NewMonitorHandler(nil, nil, svc, tenant.NewResolver(nil)) // nil conn → sys_conn.down
+	h := NewMonitorHandler(nil, nil, svc, tenant.NewResolver(nil, nil)) // nil conn → sys_conn.down
 	req := httptest.NewRequest(http.MethodGet, "/monitor/resolver", nil)
 	rec := httptest.NewRecorder()
 	h.ResolverHealth(rec, req)

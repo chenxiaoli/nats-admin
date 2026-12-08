@@ -23,17 +23,24 @@ type ResolverStatus struct {
 	LastReconcileAt time.Time `json:"last_reconcile_at,omitempty"`
 }
 
+// DeleteSigner signs the operator JWT that NATS requires to drop an account
+// from the resolver. *operator.Operator implements it.
+type DeleteSigner interface {
+	SignDeleteRequest(accountPubKeys ...string) (string, error)
+}
+
 type Resolver struct {
 	mu            sync.RWMutex
 	sysConn       *nats.Conn
+	signer        DeleteSigner
 	timeout       time.Duration
 	lastErr       string
 	since         time.Time
 	lastReconcile time.Time
 }
 
-func NewResolver(sysConn *nats.Conn) *Resolver {
-	return &Resolver{sysConn: sysConn, timeout: 5 * time.Second}
+func NewResolver(sysConn *nats.Conn, signer DeleteSigner) *Resolver {
+	return &Resolver{sysConn: sysConn, signer: signer, timeout: 5 * time.Second}
 }
 
 func (r *Resolver) conn() *nats.Conn {
@@ -102,13 +109,23 @@ func (r *Resolver) Push(ctx context.Context, accountJWT string) error {
 }
 
 func (r *Resolver) Delete(ctx context.Context, accountPubKey string) error {
+	r.mu.RLock()
+	signer := r.signer
+	r.mu.RUnlock()
+	if signer == nil {
+		return fmt.Errorf("%w: no operator signer for delete request", ErrPushUnreachable)
+	}
+	req, err := signer.SignDeleteRequest(accountPubKey)
+	if err != nil {
+		return fmt.Errorf("sign delete request: %w", err)
+	}
 	nc := r.conn()
 	if nc == nil {
 		return fmt.Errorf("%w: no system account connection", ErrPushUnreachable)
 	}
 	cctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	resp, err := nc.RequestWithContext(cctx, "$SYS.REQ.CLAIMS.DELETE", []byte(accountPubKey))
+	resp, err := nc.RequestWithContext(cctx, "$SYS.REQ.CLAIMS.DELETE", []byte(req))
 	if err != nil {
 		r.SetLastError(err.Error())
 		return fmt.Errorf("%w: %v", ErrPushUnreachable, err)

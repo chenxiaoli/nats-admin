@@ -207,7 +207,12 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if s.resolver != nil {
-		_ = s.resolver.Delete(ctx, t.AccountPublicKey)
+		// The account must leave the resolver before the tenant is marked
+		// deleted — otherwise the DB claims the tenant is gone while its
+		// account JWT still grants access.
+		if err := s.resolver.Delete(ctx, t.AccountPublicKey); err != nil {
+			return fmt.Errorf("delete account from resolver: %w", err)
+		}
 	}
 	return s.repo.SoftDelete(ctx, id)
 }

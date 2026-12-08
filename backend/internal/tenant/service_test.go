@@ -85,9 +85,10 @@ func (f *fakeRepo) LoadEncryptedSeed(_ context.Context, id uuid.UUID) ([]byte, [
 // --- fake Pusher ---
 
 type fakePusher struct {
-	err     error
-	pushes  []string
-	deletes []string
+	err       error
+	deleteErr error
+	pushes    []string
+	deletes   []string
 }
 
 func (f *fakePusher) Push(_ context.Context, jwt string) error {
@@ -98,6 +99,9 @@ func (f *fakePusher) Push(_ context.Context, jwt string) error {
 	return nil
 }
 func (f *fakePusher) Delete(_ context.Context, pub string) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
 	f.deletes = append(f.deletes, pub)
 	return nil
 }
@@ -227,5 +231,44 @@ func TestActivate_PushFailure_RecordedNotSilent(t *testing.T) {
 	}
 	if calls := repo.stateCalls[id]; len(calls) != 1 || calls[0].synced {
 		t.Fatalf("expected failed state record, got %+v", calls)
+	}
+}
+
+func TestDelete_ResolverFailure_DoesNotSoftDelete(t *testing.T) {
+	pusher := &fakePusher{deleteErr: errors.New("resolver unreachable")}
+	svc, repo := newTestService(t, pusher)
+	ctx := context.Background()
+
+	tenant := &Tenant{Name: "acme", Slug: "acme", Status: "active", AccountPublicKey: "AKEY"}
+	if err := repo.Create(ctx, tenant); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+
+	if err := svc.Delete(ctx, tenant.ID); err == nil {
+		t.Fatal("expected delete to fail when the resolver refuses")
+	}
+	if len(repo.softDeleted) != 0 {
+		t.Fatalf("tenant must stay visible while its account is still live, got %d soft-deletes", len(repo.softDeleted))
+	}
+}
+
+func TestDelete_Success_SoftDeletes(t *testing.T) {
+	pusher := &fakePusher{}
+	svc, repo := newTestService(t, pusher)
+	ctx := context.Background()
+
+	tenant := &Tenant{Name: "acme", Slug: "acme", Status: "active", AccountPublicKey: "AKEY"}
+	if err := repo.Create(ctx, tenant); err != nil {
+		t.Fatalf("seed tenant: %v", err)
+	}
+
+	if err := svc.Delete(ctx, tenant.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if len(repo.softDeleted) != 1 || repo.softDeleted[0] != tenant.ID {
+		t.Fatalf("expected soft-delete, got %v", repo.softDeleted)
+	}
+	if len(pusher.deletes) != 1 || pusher.deletes[0] != "AKEY" {
+		t.Fatalf("expected the account key to be removed from the resolver, got %v", pusher.deletes)
 	}
 }

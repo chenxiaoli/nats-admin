@@ -122,7 +122,12 @@ json.Unmarshal(msg.Data, &resp)
 // resp.Error != "" → push 被拒绝
 
 // $SYS.REQ.CLAIMS.DELETE — 删除账号（立即断开所有连接）
-sysConn.RequestWithContext(ctx, "$SYS.REQ.CLAIMS.DELETE", []byte(accountPubKey))
+// 注意：请求体必须是 operator 自签名的 JWT，携带 accounts 列表；
+// 直接发公钥会被服务端判定为 malformed request 并拒绝删除。
+claims := jwt.NewGenericClaims(operatorPubKey)
+claims.Data["accounts"] = []string{accountPubKey}
+deleteJWT, _ := claims.Encode(operatorKP)
+sysConn.RequestWithContext(ctx, "$SYS.REQ.CLAIMS.DELETE", []byte(deleteJWT))
 ```
 
 ## 吊销 User（重签 Account JWT）

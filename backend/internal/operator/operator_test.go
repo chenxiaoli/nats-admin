@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
 )
 
@@ -55,5 +56,67 @@ func TestSignAccountClaims(t *testing.T) {
 	}
 	if tok == "" {
 		t.Fatal("empty token")
+	}
+}
+
+func TestSignDeleteRequest(t *testing.T) {
+	kp, _ := nkeys.CreateOperator()
+	seed, _ := kp.Seed()
+	os.Setenv("OPERATOR_SEED", string(seed))
+	defer os.Unsetenv("OPERATOR_SEED")
+
+	op, err := LoadFromEnv()
+	if err != nil {
+		t.Fatalf("load operator: %v", err)
+	}
+
+	akp, _ := nkeys.CreateAccount()
+	apub, _ := akp.PublicKey()
+
+	tok, err := op.SignDeleteRequest(apub)
+	if err != nil {
+		t.Fatalf("sign delete request: %v", err)
+	}
+
+	claims, err := jwt.DecodeGeneric(tok)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	// NATS requires a self-signed claim from the operator.
+	if claims.Subject != op.PublicKey() || claims.Issuer != op.PublicKey() {
+		t.Fatalf("expected self-signed by operator, got subject=%q issuer=%q", claims.Subject, claims.Issuer)
+	}
+	accounts, ok := claims.Data["accounts"].([]any)
+	if !ok || len(accounts) != 1 || accounts[0] != apub {
+		t.Fatalf("expected accounts list [%s], got %+v", apub, claims.Data["accounts"])
+	}
+}
+
+func TestSignDeleteRequest_MultipleAccounts(t *testing.T) {
+	kp, _ := nkeys.CreateOperator()
+	seed, _ := kp.Seed()
+	os.Setenv("OPERATOR_SEED", string(seed))
+	defer os.Unsetenv("OPERATOR_SEED")
+
+	op, _ := LoadFromEnv()
+
+	var pubs []string
+	for range 2 {
+		akp, _ := nkeys.CreateAccount()
+		pub, _ := akp.PublicKey()
+		pubs = append(pubs, pub)
+	}
+
+	tok, err := op.SignDeleteRequest(pubs...)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	claims, err := jwt.DecodeGeneric(tok)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	accounts, ok := claims.Data["accounts"].([]any)
+	if !ok || len(accounts) != 2 {
+		t.Fatalf("expected 2 accounts, got %+v", claims.Data["accounts"])
 	}
 }

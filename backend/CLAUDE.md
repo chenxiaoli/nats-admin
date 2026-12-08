@@ -91,6 +91,7 @@ WS     /api/v1/ws/monitor
 
 - 所有 push 走 `tenant.Service.pushAndRecord`：成功置 `resolver_synced=true`，失败把服务端拒绝原文写入 `resolver_error`
 - 创建租户在 resolver 不可达/push 被拒时硬失败（HTTP 503）并回滚，杜绝「DB 有、resolver 无」的漂移
+- 删除/停用租户先从 resolver 移除账号（`$SYS.REQ.CLAIMS.DELETE` 请求体必须是 operator 自签名的 JWT，携带 `accounts` 列表，直接发公钥会被判为 malformed request），失败则不标记删除并返回 503，杜绝「DB 已删、resolver 仍在」的漂移
 - `superviseSysConn`：sys 连接永久断开后重拨并重挂 resolver/monitor
 - `runReconcile`：启动即推 + 每 `RECONCILE_INTERVAL` 全量幂等重推 active 租户
 - supervisor 只重建 system 连接，不重推 system account JWT 本身；若漂移源于 SYS JWT 缺失（如 operator 更换），需按 bootstrap 流程重新植入后再等自动恢复
