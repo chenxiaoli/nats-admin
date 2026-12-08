@@ -46,3 +46,38 @@ func TestParseAPIKeys_DuplicateName(t *testing.T) {
 		t.Fatal("duplicate names must error, last-one-wins hides misconfiguration")
 	}
 }
+
+func setRequiredEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("DATABASE_URL", "postgresql://u:p@localhost:5432/db")
+	t.Setenv("NATS_URL", "nats://localhost:4222")
+	t.Setenv("OPERATOR_SEED", "SOAKOSKW2PLBITHRAGTEDVDJA6MW2IQX54HHU7BICBIZZU62Z55P6DQKJM")
+	t.Setenv("SYSTEM_ACCOUNT_SEED", "SAAI3PUWNBASKPCPC7FCCWACFZYRCKU3IVLG6XA6K7X66ZZNLDVDUMSI7A")
+	t.Setenv("MASTER_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	t.Setenv("JWT_SECRET", "78cd96eb7bd6f9082cf939f54e28cb959c5218a316870a85770c70ca58a13b57")
+	t.Setenv("ADMIN_USERNAME", "admin")
+	t.Setenv("ADMIN_PASSWORD", "changeme")
+}
+
+func TestLoad_AutoMigrateDefaultsOn(t *testing.T) {
+	setRequiredEnv(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if !cfg.AutoMigrate {
+		t.Fatal("AUTO_MIGRATE must default to true so a new binary never serves against an old schema")
+	}
+}
+
+func TestLoad_AutoMigrateDisabled(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("AUTO_MIGRATE", "false")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.AutoMigrate {
+		t.Fatal("expected AUTO_MIGRATE=false to disable startup migration")
+	}
+}

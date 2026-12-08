@@ -87,6 +87,13 @@ WS     /api/v1/ws/monitor
 - 单一管理员凭据由 env 配置（`ADMIN_USERNAME` / `ADMIN_PASSWORD`），启动时 bcrypt cost=12 预哈希后比对
 - 机器调用方（服务/agent）：`X-API-Key: <key>`，key 静态配置在 `API_KEYS`（`名字:key` 逗号分隔），与管理员同等权限；中间件 `RequireAdminOrAPIKey` 先查该头（sha256 + ConstantTimeCompare），无头回落 JWT；context 身份为 key 名字，可归因。空 `API_KEYS` = 关闭
 
+## 启动迁移
+
+- `server` 启动时默认先跑迁移（`AUTO_MIGRATE=true`），再开连接池、再监听端口；迁移失败直接退出，不带病服务
+- 用 golang-migrate 的 postgres advisory lock，多副本同时启动会串行化
+- `AUTO_MIGRATE=false` 可关闭（此时必须由部署流程自己跑 `nats-admin migrate up "$DATABASE_URL"`）
+- 迁移是二进制内嵌的（`cmd/nats-admin/migrations`），新增迁移文件要一并提交
+
 ## Resolver 同步与自愈
 
 - 所有 push 走 `tenant.Service.pushAndRecord`：成功置 `resolver_synced=true`，失败把服务端拒绝原文写入 `resolver_error`
@@ -140,6 +147,7 @@ MASTER_KEY=<64-char hex, 32 bytes>   # AES-256 key
 JWT_SECRET=<64 chars>
 JWT_EXPIRY=24h
 RECONCILE_INTERVAL=2m               # 周期全量重推 active 租户的间隔
+AUTO_MIGRATE=true                    # 启动时自动执行迁移（默认开；关掉则须自行跑 migrate）
 API_KEYS=svc:key1,agent:key2        # 机器调用方 X-API-Key（可选，空=关闭）
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=changeme

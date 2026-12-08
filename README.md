@@ -151,7 +151,7 @@ curl -H "X-API-Key: $KEY" http://localhost:8080/api/v1/tenants
 - **MASTER_KEY**: Rotate by re-encrypting all tenant seeds with the new key.
 - **TLS**: Terminate TLS at a reverse proxy (nginx, Caddy) in front of the backend.
 - **NATS Server**: Use the provided `nats/server.conf` as a base. In production, enable TLS on client and leafnode ports, and restrict the monitoring endpoint to internal networks.
-- **Database**: Use managed PostgreSQL with SSL. Run migrations as part of the deploy pipeline.
+- **Database**: Use managed PostgreSQL with SSL. The backend applies pending migrations on startup (`AUTO_MIGRATE`, default on) before it serves traffic, so a new binary never runs against an old schema; set `AUTO_MIGRATE=false` to migrate as an explicit deploy step instead.
 - **Resolver Directory**: Mount as a persistent volume. The backend re-seeds on startup, but a warm resolver reduces initial latency.
 - **Frontend**: Embedded into the binary at build time (`pnpm build` output copied to `backend/cmd/nats-admin/frontend_dist/`); no separate static-file step at runtime.
 

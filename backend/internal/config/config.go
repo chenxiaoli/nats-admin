@@ -10,20 +10,21 @@ import (
 )
 
 type Config struct {
-	Port                   string
-	Env                    string
-	DatabaseURL            string
-	NATSURL                string
-	ResolverDir            string
-	OperatorSeed           string
-	SysAccountSeed         string
-	MasterKey              []byte
-	JWTSecret              []byte
-	JWTExpiry              time.Duration
-	ReconcileInterval      time.Duration
-	AdminUsername string
-	AdminPassword string
-	APIKeys       map[string]string
+	Port              string
+	Env               string
+	DatabaseURL       string
+	NATSURL           string
+	ResolverDir       string
+	OperatorSeed      string
+	SysAccountSeed    string
+	MasterKey         []byte
+	JWTSecret         []byte
+	JWTExpiry         time.Duration
+	ReconcileInterval time.Duration
+	AutoMigrate       bool
+	AdminUsername     string
+	AdminPassword     string
+	APIKeys           map[string]string
 }
 
 func Load() (*Config, error) {
@@ -77,20 +78,21 @@ func Load() (*Config, error) {
 	}
 
 	return &Config{
-		Port:                   v.GetString("PORT"),
-		Env:                    v.GetString("ENV"),
-		DatabaseURL:            v.GetString("DATABASE_URL"),
-		NATSURL:                v.GetString("NATS_URL"),
-		ResolverDir:            v.GetString("RESOLVER_DIR"),
-		OperatorSeed:           v.GetString("OPERATOR_SEED"),
-		SysAccountSeed:         v.GetString("SYSTEM_ACCOUNT_SEED"),
-		MasterKey:              mk,
-		JWTSecret:              js,
-		JWTExpiry:              expiry,
-		ReconcileInterval:      reconcileEvery,
-		AdminUsername: v.GetString("ADMIN_USERNAME"),
-		AdminPassword: v.GetString("ADMIN_PASSWORD"),
-		APIKeys:       apiKeys,
+		Port:              v.GetString("PORT"),
+		Env:               v.GetString("ENV"),
+		DatabaseURL:       v.GetString("DATABASE_URL"),
+		NATSURL:           v.GetString("NATS_URL"),
+		ResolverDir:       v.GetString("RESOLVER_DIR"),
+		OperatorSeed:      v.GetString("OPERATOR_SEED"),
+		SysAccountSeed:    v.GetString("SYSTEM_ACCOUNT_SEED"),
+		MasterKey:         mk,
+		JWTSecret:         js,
+		JWTExpiry:         expiry,
+		ReconcileInterval: reconcileEvery,
+		AutoMigrate:       v.GetBool("AUTO_MIGRATE"),
+		AdminUsername:     v.GetString("ADMIN_USERNAME"),
+		AdminPassword:     v.GetString("ADMIN_PASSWORD"),
+		APIKeys:           apiKeys,
 	}, nil
 }
 
@@ -127,4 +129,5 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("ENV", "development")
 	v.SetDefault("JWT_EXPIRY", "24h")
 	v.SetDefault("RECONCILE_INTERVAL", "2m")
+	v.SetDefault("AUTO_MIGRATE", true)
 }

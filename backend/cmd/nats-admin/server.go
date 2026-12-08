@@ -7,9 +7,11 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -37,6 +39,16 @@ func runServer() error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	// Migrate before serving: a binary that expects columns the database
+	// does not have yet would fail every request. golang-migrate takes a
+	// postgres advisory lock, so concurrent replicas serialize here.
+	if cfg.AutoMigrate {
+		log.Printf("applying migrations to %s", redactDSN(cfg.DatabaseURL))
+		if err := runMigrate([]string{"up", cfg.DatabaseURL}); err != nil {
+			return fmt.Errorf("auto-migrate: %w", err)
+		}
+	}
 
 	pool, err := db.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -327,4 +339,16 @@ func mustSub(fsys embed.FS, dir string) fs.FS {
 		panic(err)
 	}
 	return sub
+}
+
+// redactDSN masks the password so a DSN can be logged.
+func redactDSN(dsn string) string {
+	if u, err := url.Parse(dsn); err == nil && u.User != nil {
+		if _, hasPass := u.User.Password(); hasPass {
+			u.User = url.UserPassword(u.User.Username(), "REDACTED")
+			return u.String()
+		}
+		return dsn
+	}
+	return regexp.MustCompile(`password=[^ ]+`).ReplaceAllString(dsn, "password=REDACTED")
 }
